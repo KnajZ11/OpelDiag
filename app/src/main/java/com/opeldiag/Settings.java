@@ -1,0 +1,319 @@
+package com.opeldiag;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import com.opeldiag.core.EngineConfig;
+import com.opeldiag.core.EnginePreset;
+
+import java.util.Locale;
+
+/** Настройки калибровки двигателя, расчёта расхода, топлива, демо-режима и адаптера. */
+public final class Settings {
+
+    private static final String PREFS = "opeldiag";
+    private static final String KEY_PRESET = "preset_id";
+    private static final String KEY_VOLUME = "volume_l";
+    private static final String KEY_CYLINDERS = "cylinders";
+    private static final String KEY_POWER_HP = "power_hp";
+    private static final String KEY_TORQUE_NM = "torque_nm";
+    private static final String KEY_DIESEL = "diesel";
+    private static final String KEY_TURBO = "turbo";
+    private static final String KEY_VE_IDLE_PCT = "ve_idle_pct";
+    private static final String KEY_VE_HIGH_PCT = "ve_high_pct";
+    private static final String KEY_VE_RPM_LOW = "ve_rpm_low";
+    private static final String KEY_VE_RPM_HIGH = "ve_rpm_high";
+    private static final String KEY_LAMBDA = "lambda_load";
+    private static final String KEY_FACTOR = "fuel_factor";
+    private static final String KEY_FACTOR_CITY = "factor_city";
+    private static final String KEY_FACTOR_HIGHWAY = "factor_highway";
+    private static final String KEY_PRICE = "fuel_price";
+    private static final String KEY_DEMO = "demo_mode";
+    private static final String KEY_ODO_START = "odo_start_km";
+    private static final String KEY_ODO_LAST = "odo_last_km";
+    private static final String KEY_DEVICE_ADDRESS = "device_address";
+    private static final String KEY_DEVICE_NAME = "device_name";
+    private static final String KEY_CRASH_SEEN = "diag_crash_seen";
+    private static final String KEY_VIN = "vin_value";
+    private static final String KEY_VIN_SOURCE = "vin_source";
+    private static final String KEY_VIN_AT = "vin_updated_at";
+    private static final String KEY_VIN_AUTO_TRIED = "vin_auto_tried";
+
+    /** Откуда взят VIN. */
+    public static final String VIN_SOURCE_OBD = "obd";
+    public static final String VIN_SOURCE_KWP = "kwp";
+    public static final String VIN_SOURCE_MANUAL = "manual";
+    public static final String VIN_SOURCE_REFERENCE = "reference";
+
+    /**
+     * VIN из ScanMyOpel (прежняя версия показывала его как запасное значение).
+     * Используется, пока сканер ни разу не сохранил VIN.
+     */
+    public static final String REFERENCE_VIN = "W0L0VBF3511131752";
+
+    private static final EnginePreset DEFAULT = EnginePreset.defaultPreset();
+    public static final double DEFAULT_VOLUME = DEFAULT.displacementL;
+    public static final double DEFAULT_FACTOR_CITY = 1.0;
+    public static final double DEFAULT_FACTOR_HIGHWAY = 1.0;
+    public static final double DEFAULT_PRICE = 2.30;
+
+    private Settings() {
+    }
+
+    private static SharedPreferences prefs(Context context) {
+        return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    public static EnginePreset preset(Context context) {
+        EnginePreset preset = EnginePreset.byId(prefs(context).getString(KEY_PRESET, DEFAULT.id));
+        return preset != null ? preset : DEFAULT;
+    }
+
+    public static double volume(Context context) {
+        return readDouble(context, KEY_VOLUME, DEFAULT_VOLUME, 0.5, 8.0);
+    }
+
+    public static int cylinders(Context context) {
+        return readInt(context, KEY_CYLINDERS, DEFAULT.cylinders, 2, 16);
+    }
+
+    public static int powerHp(Context context) {
+        return readInt(context, KEY_POWER_HP, DEFAULT.powerHp, 20, 1500);
+    }
+
+    public static int torqueNm(Context context) {
+        return readInt(context, KEY_TORQUE_NM, DEFAULT.torqueNm, 40, 2000);
+    }
+
+    public static boolean diesel(Context context) {
+        return readBool(context, KEY_DIESEL, DEFAULT.diesel);
+    }
+
+    public static boolean turbo(Context context) {
+        return readBool(context, KEY_TURBO, DEFAULT.turbo);
+    }
+
+    public static double veIdlePct(Context context) {
+        return readDouble(context, KEY_VE_IDLE_PCT, DEFAULT.veIdle * 100.0, 5.0, 120.0);
+    }
+
+    public static double veHighPct(Context context) {
+        return readDouble(context, KEY_VE_HIGH_PCT, DEFAULT.veHigh * 100.0, 5.0, 130.0);
+    }
+
+    public static double veRpmLow(Context context) {
+        return readDouble(context, KEY_VE_RPM_LOW, DEFAULT.veRpmLow, 300.0, 4000.0);
+    }
+
+    public static double veRpmHigh(Context context) {
+        return readDouble(context, KEY_VE_RPM_HIGH, DEFAULT.veRpmHigh, 1000.0, 8000.0);
+    }
+
+    public static double lambda(Context context) {
+        return readDouble(context, KEY_LAMBDA, DEFAULT.lambda, 0.5, 3.0);
+    }
+
+    /** Старая единая поправка из версий до 0.9 — запасной вариант для обоих режимов. */
+    private static double legacyFactor(Context context) {
+        return readDouble(context, KEY_FACTOR, DEFAULT_FACTOR_CITY, 0.2, 3.0);
+    }
+
+    public static double factorCity(Context context) {
+        return readDouble(context, KEY_FACTOR_CITY, legacyFactor(context), 0.2, 3.0);
+    }
+
+    public static double factorHighway(Context context) {
+        return readDouble(context, KEY_FACTOR_HIGHWAY, legacyFactor(context), 0.2, 3.0);
+    }
+
+    public static double price(Context context) {
+        return readDouble(context, KEY_PRICE, DEFAULT_PRICE, 0.0, 100.0);
+    }
+
+    public static boolean demo(Context context) {
+        return readBool(context, KEY_DEMO, false);
+    }
+
+    /** Текущая калибровка для расчёта расхода (все поля из настроек). */
+    public static EngineConfig engineConfig(Context context) {
+        return new EngineConfig(
+                volume(context), cylinders(context), powerHp(context), torqueNm(context),
+                diesel(context), turbo(context),
+                veIdlePct(context) / 100.0, veHighPct(context) / 100.0,
+                veRpmLow(context), veRpmHigh(context),
+                lambda(context), factorCity(context), factorHighway(context));
+    }
+
+    public static void save(Context context, String presetId, EngineConfig config,
+                            double price, boolean demo) {
+        prefs(context).edit()
+                .putString(KEY_PRESET, presetId == null ? DEFAULT.id : presetId)
+                .putFloat(KEY_VOLUME, (float) clamp(config.displacementL, 0.5, 8.0))
+                .putInt(KEY_CYLINDERS, (int) clamp(config.cylinders, 2, 16))
+                .putInt(KEY_POWER_HP, (int) clamp(config.powerHp, 20, 1500))
+                .putInt(KEY_TORQUE_NM, (int) clamp(config.torqueNm, 40, 2000))
+                .putBoolean(KEY_DIESEL, config.diesel)
+                .putBoolean(KEY_TURBO, config.turbo)
+                .putFloat(KEY_VE_IDLE_PCT, (float) clamp(config.veIdle * 100.0, 5.0, 120.0))
+                .putFloat(KEY_VE_HIGH_PCT, (float) clamp(config.veHigh * 100.0, 5.0, 130.0))
+                .putFloat(KEY_VE_RPM_LOW, (float) clamp(config.veRpmLow, 300.0, 4000.0))
+                .putFloat(KEY_VE_RPM_HIGH, (float) clamp(config.veRpmHigh, 1000.0, 8000.0))
+                .putFloat(KEY_LAMBDA, (float) clamp(config.lambda, 0.5, 3.0))
+                .putFloat(KEY_FACTOR_CITY, (float) clamp(config.factorCity, 0.2, 3.0))
+                .putFloat(KEY_FACTOR_HIGHWAY, (float) clamp(config.factorHighway, 0.2, 3.0))
+                .putFloat(KEY_PRICE, (float) clamp(price, 0.0, 100.0))
+                .putBoolean(KEY_DEMO, demo)
+                .apply();
+    }
+
+    /** Пробег одометра на старте замера; -1 — старт ещё не задан. */
+    public static double odoStartKm(Context context) {
+        return readOdo(context, KEY_ODO_START);
+    }
+
+    /** Последний введённый пробег одометра; -1 — ещё не вводили. */
+    public static double odoLastKm(Context context) {
+        return readOdo(context, KEY_ODO_LAST);
+    }
+
+    public static void saveOdoStart(Context context, double km) {
+        if (validOdo(km)) {
+            prefs(context).edit().putString(KEY_ODO_START, String.valueOf(km)).apply();
+        }
+    }
+
+    public static void saveOdoLast(Context context, double km) {
+        if (validOdo(km)) {
+            prefs(context).edit().putString(KEY_ODO_LAST, String.valueOf(km)).apply();
+        }
+    }
+
+    private static double readOdo(Context context, String key) {
+        String text = prefs(context).getString(key, null);
+        if (text == null) {
+            return -1;
+        }
+        try {
+            double value = Double.parseDouble(text);
+            return validOdo(value) ? value : -1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private static boolean validOdo(double km) {
+        return !Double.isNaN(km) && !Double.isInfinite(km) && km >= 0 && km <= 3000000;
+    }
+
+    public static void saveDevice(Context context, String address, String name) {
+        prefs(context).edit()
+                .putString(KEY_DEVICE_ADDRESS, address)
+                .putString(KEY_DEVICE_NAME, name)
+                .apply();
+    }
+
+    public static String deviceAddress(Context context) {
+        return prefs(context).getString(KEY_DEVICE_ADDRESS, null);
+    }
+
+    public static String deviceName(Context context) {
+        String name = prefs(context).getString(KEY_DEVICE_NAME, null);
+        return name == null || name.isEmpty() ? "адаптер" : name;
+    }
+
+    /** Имя последнего crash-файла, который уже показан пользователю. */
+    /** VIN автомобиля: сохранённый или запасной из ScanMyOpel. */
+    public static String vin(Context context) {
+        String stored = prefs(context).getString(KEY_VIN, "");
+        if (stored != null && !stored.isEmpty()) {
+            return stored;
+        }
+        return REFERENCE_VIN;
+    }
+
+    /** Источник VIN: obd, kwp, manual или reference. */
+    public static String vinSource(Context context) {
+        String stored = prefs(context).getString(KEY_VIN_SOURCE, "");
+        if (stored != null && !stored.isEmpty()) {
+            return stored;
+        }
+        return REFERENCE_VIN.isEmpty() ? "" : VIN_SOURCE_REFERENCE;
+    }
+
+    /** Время последнего сохранения VIN, миллисекунды; 0 — не сохраняли. */
+    public static long vinUpdatedAt(Context context) {
+        return prefs(context).getLong(KEY_VIN_AT, 0L);
+    }
+
+    public static void saveVin(Context context, String vin, String source) {
+        if (vin == null) {
+            return;
+        }
+        String normalized = vin.trim().toUpperCase(Locale.US);
+        if (normalized.isEmpty()) {
+            return;
+        }
+        String origin = source == null ? VIN_SOURCE_MANUAL : source;
+        SharedPreferences.Editor editor = prefs(context).edit()
+                .putString(KEY_VIN, normalized)
+                .putString(KEY_VIN_SOURCE, origin)
+                .putLong(KEY_VIN_AT, System.currentTimeMillis());
+        // Подтверждённый сканером VIN больше не перезаписываем автоматом;
+        // после ручного/запасного значения первое подключение снова попробует 09 02.
+        boolean confirmed = VIN_SOURCE_OBD.equals(origin) || VIN_SOURCE_KWP.equals(origin);
+        editor.putBoolean(KEY_VIN_AUTO_TRIED, confirmed);
+        editor.apply();
+    }
+
+    /** Автоматическая попытка чтения VIN при подключении уже была. */
+    public static boolean vinAutoTried(Context context) {
+        return prefs(context).getBoolean(KEY_VIN_AUTO_TRIED, false);
+    }
+
+    public static void markVinAutoTried(Context context) {
+        prefs(context).edit().putBoolean(KEY_VIN_AUTO_TRIED, true).apply();
+    }
+
+    public static String crashSeen(Context context) {
+        String name = prefs(context).getString(KEY_CRASH_SEEN, "");
+        return name == null ? "" : name;
+    }
+
+    public static void saveCrashSeen(Context context, String name) {
+        prefs(context).edit().putString(KEY_CRASH_SEEN, name).apply();
+    }
+
+    private static double readDouble(Context context, String key, double fallback,
+                                     double min, double max) {
+        try {
+            float value = prefs(context).getFloat(key, (float) fallback);
+            if (Float.isNaN(value) || Float.isInfinite(value)) {
+                return fallback;
+            }
+            return clamp(value, min, max);
+        } catch (ClassCastException e) {
+            return fallback;
+        }
+    }
+
+    private static int readInt(Context context, String key, int fallback, int min, int max) {
+        try {
+            int value = prefs(context).getInt(key, fallback);
+            return (int) clamp(value, min, max);
+        } catch (ClassCastException e) {
+            return fallback;
+        }
+    }
+
+    private static boolean readBool(Context context, String key, boolean fallback) {
+        try {
+            return prefs(context).getBoolean(key, fallback);
+        } catch (ClassCastException e) {
+            return fallback;
+        }
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
+    }
+}

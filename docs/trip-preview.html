@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpelDiag 0.18 — вкладка «Поездка» (превью)</title>
+<style>
+  :root{
+    --bg:#080c11; --surface:#111820; --high:#18222d; --stroke:#263543;
+    --text:#f1f6fa; --muted:#8da0b1; --accent:#00e0f5; --good:#58eb9e;
+    --warn:#ffb84d; --danger:#ff6363; --danger-text:#ffcdcd; --on-accent:#041a1f;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#04070a;color:var(--text);
+    font-family:Roboto,"Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+  .screen{max-width:360px;height:100vh;margin:0 auto;background:var(--bg);
+    display:flex;flex-direction:column;overflow:hidden;box-shadow:0 0 0 1px #16202b}
+  .appbar{height:54px;flex:none;display:flex;align-items:center;padding:0 12px 0 8px;
+    border-bottom:1px solid var(--stroke);background:var(--bg);gap:10px}
+  .appbar .bar{width:4px;height:20px;border-radius:2px;background:var(--accent);margin-left:8px;flex:none}
+  .appbar .title{font-family:"Roboto Condensed","Arial Narrow",Arial,sans-serif;font-weight:700;
+    letter-spacing:.05em;text-transform:uppercase;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .scrollarea{flex:1;overflow-y:auto;padding:6px 12px 24px;
+    scrollbar-width:thin;scrollbar-color:#3a4d5f #0b1118}
+  .scrollarea::-webkit-scrollbar{width:5px}
+  .scrollarea::-webkit-scrollbar-thumb{background:#3a4d5f;border-radius:3px}
+  .panel-wrap{width:100%;height:calc(100vh - 60px);min-height:420px}
+  svg#panel{width:100%;height:100%;display:block}
+  .status{font-size:12px;font-weight:500;color:var(--muted);padding:9px 4px 4px}
+  .row{display:flex;gap:8px;margin-top:4px}
+  .btn{height:48px;flex:1;border-radius:14px;display:flex;align-items:center;justify-content:center;
+    font-size:15px;font-weight:700;background:var(--high);border:1px solid var(--stroke);color:var(--text)}
+  .btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+  .btn.secondary{font-weight:500;font-size:14px}
+  .chips{display:flex;gap:6px;margin-top:6px}
+  .chip{height:36px;flex:1;border-radius:10px;display:flex;align-items:center;justify-content:center;
+    background:var(--high);border:1px solid var(--stroke);font-size:12px;font-weight:500;color:var(--text)}
+  .section-title{font-size:11px;font-weight:500;letter-spacing:.12em;text-transform:uppercase;
+    color:var(--muted);margin:16px 4px 6px}
+  .card{background:var(--surface);border:1px solid var(--stroke);border-radius:16px;padding:12px 14px}
+  .card .hintline{font-size:11.5px;color:var(--muted);line-height:1.45}
+  .input{margin-top:8px;background:var(--high);border:1px solid var(--stroke);border-radius:12px;
+    padding:10px 12px;font-size:15px;color:var(--muted)}
+  .note{font-size:10.5px;color:#657687;line-height:1.45;padding:14px 4px 8px;text-align:center}
+  .svg-lbl{fill:var(--muted);font-family:Roboto,"Segoe UI",Arial,sans-serif;font-weight:500;font-size:8.5px}
+  .svg-unit{fill:var(--muted);font-family:Roboto,"Segoe UI",Arial,sans-serif;font-weight:500;font-size:8.5px;text-anchor:middle}
+  .svg-val{fill:var(--text);font-family:"Roboto Condensed","Arial Narrow",Arial,sans-serif;font-weight:700}
+  .svg-big{fill:var(--text);font-family:"Roboto Condensed","Arial Narrow",Arial,sans-serif;font-weight:700}
+  .svg-left{text-anchor:start}
+  .svg-right{text-anchor:end}
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="appbar"><span class="bar"></span><span class="title">OpelDiag 0.18 · Omega B 2.2 DTI</span></div>
+  <div class="scrollarea">
+    <div class="panel-wrap"><svg id="panel" viewBox="0 0 336 500" preserveAspectRatio="none" role="img" aria-label="Приборная панель поездки"></svg></div>
+    <div class="status">опрос идёт • запись поездки • 23:42:10</div>
+    <div class="row">
+      <div class="btn danger">Завершить поездку</div>
+      <div class="btn secondary">Статистика</div>
+    </div>
+    <div class="chips">
+      <div class="chip">Сбросить поездку</div>
+      <div class="chip">Сброс замеров</div>
+    </div>
+    <div class="section-title">Пробег для калибровки</div>
+    <div class="card">
+      <div class="hintline">Введи пробег с одометра. При «Сбросить поездку» или «Начать поездку» он станет стартом замера; разница покажет фактический путь для калибровки.</div>
+      <div class="input">245 660</div>
+      <div class="chips">
+        <div class="chip">Запомнить пробег</div>
+        <div class="chip">Взять со сканера</div>
+      </div>
+      <div class="hintline" style="margin-top:10px;color:#f1f6fa">
+        Старт: 245 300 км<br>
+        Сейчас: 245 660 км<br>
+        Пройдено по одометру: 360.0 км<br>
+        Пройдено по сканеру (PID 0D): 128.4 км
+      </div>
+    </div>
+    <div class="note">HTML-макет вкладки «Поездка» (не скриншот с телефона): панель занимает весь первый экран, кнопки управления и калибровка — ниже, прокруткой.</div>
+  </div>
+</div>
+<script>
+(function(){
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.getElementById("panel");
+  const wrap = document.querySelector(".panel-wrap");
+  const C = {surface:"#111820", text:"#f1f6fa", muted:"#8da0b1", accent:"#00e0f5", good:"#58eb9e", warn:"#ffb84d", danger:"#ff6363", dangerText:"#ffcdcd", track:"#202e3b", tick:"#40566a", stroke:"#263543", grid:"#23313e"};
+  function render(){
+    const W = 336;
+    const H = Math.max(420, W * wrap.clientHeight / Math.max(1, wrap.clientWidth));
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    while(svg.firstChild) svg.removeChild(svg.firstChild);
+    function el(tag, attrs, text){
+      const node = document.createElementNS(NS, tag);
+      if(attrs) for(const k in attrs) node.setAttribute(k, attrs[k]);
+      if(text !== undefined) node.textContent = text;
+      svg.appendChild(node);
+      return node;
+    }
+    function pt(cx, cy, r, deg){ const a = deg*Math.PI/180; return [cx + Math.cos(a)*r, cy + Math.sin(a)*r]; }
+    function arcPath(cx, cy, r, from, to){
+      const s = pt(cx,cy,r,from), e = pt(cx,cy,r,to);
+      const large = (to - from) > 180 ? 1 : 0;
+      return `M ${s[0].toFixed(2)} ${s[1].toFixed(2)} A ${r} ${r} 0 ${large} 1 ${e[0].toFixed(2)} ${e[1].toFixed(2)}`;
+    }
+    function arc(cx, cy, r, from, to, stroke, width, opacity){
+      const attrs = {d:arcPath(cx,cy,r,from,to), fill:"none", stroke:stroke, "stroke-width":width, "stroke-linecap":"round"};
+      if(opacity !== undefined) attrs.opacity = opacity;
+      return el("path", attrs);
+    }
+    function txt(x,y,text,cls,extra){
+      const a = {x:x, y:y, class:cls || "svg-lbl", "text-anchor":"middle"};
+      if(extra) Object.assign(a, extra);
+      return el("text", a, text);
+    }
+
+    const defs = el("defs");
+    const grad = document.createElementNS(NS,"linearGradient");
+    grad.setAttribute("id","panelGrad"); grad.setAttribute("x1","0"); grad.setAttribute("y1","0");
+    grad.setAttribute("x2","0"); grad.setAttribute("y2","1");
+    const s1 = document.createElementNS(NS,"stop"); s1.setAttribute("offset","0"); s1.setAttribute("stop-color","#15212c");
+    const s2 = document.createElementNS(NS,"stop"); s2.setAttribute("offset","1"); s2.setAttribute("stop-color","#0c131a");
+    grad.appendChild(s1); grad.appendChild(s2); defs.appendChild(grad);
+    el("rect", {x:0.5,y:0.5,width:W-1,height:H-1,rx:22, fill:"url(#panelGrad)", stroke:C.stroke, "stroke-width":1});
+
+    txt(18,21,"OPELDIAG · ПОЕЗДКА","svg-lbl svg-left");
+    el("circle", {cx:W-98, cy:17, r:3.3, fill:C.danger});
+    txt(W-90,20,"ЗАПИСЬ ИДЁТ","svg-lbl svg-left", {fill:C.dangerText});
+
+    function arcGauge(cx, cy, r, titleY, title, value, unit, frac, color, redFrom, valueColor){
+      arc(cx, cy, r, 135, 405, C.track, 7);
+      if(redFrom != null) arc(cx, cy, r, 135+270*redFrom, 405, C.danger, 3.8, .4);
+      if(frac > 0.002){
+        arc(cx, cy, r, 135, 135+270*frac, color, 12, .16);
+        arc(cx, cy, r, 135, 135+270*frac, color, 7);
+      }
+      txt(cx, titleY, title, "svg-lbl", {"font-size":"7.8px"});
+      txt(cx, cy+5, value, "svg-val", {"font-size":"20px", fill:valueColor || C.text});
+      txt(cx, cy+19, unit, "svg-unit");
+    }
+    const gCy = H*0.20, gR = Math.min(W*0.105, H*0.07), gTitle = H*0.10;
+    arcGauge(W*0.25, gCy, gR, gTitle, "ОБОРОТЫ", "1850", "об/мин", 1850/6000, C.accent, .75);
+    arcGauge(W*0.75, gCy, gR, gTitle, "ОХЛАЖДЕНИЕ", "88", "°C", (88-40)/80, C.good, .8125);
+
+    const cx = W/2, cy = H*0.48, r = Math.min(W*0.23, H*0.155);
+    arc(cx, cy, r, 135, 405, C.track, 10);
+    for(let i=0;i<=10;i++){
+      const a = pt(cx,cy,r-8,135+270*i/10), b = pt(cx,cy,r-3,135+270*i/10);
+      el("line", {x1:a[0].toFixed(2), y1:a[1].toFixed(2), x2:b[0].toFixed(2), y2:b[1].toFixed(2), stroke:C.tick, "stroke-width":1, "stroke-linecap":"round"});
+    }
+    arc(cx, cy, r, 135, 135+270*(74/200), C.accent, 15, .16);
+    arc(cx, cy, r, 135, 135+270*(74/200), C.accent, 10);
+    txt(cx, cy-r*0.56, "СКОРОСТЬ", "svg-lbl");
+    txt(cx, cy+r*0.20, "74", "svg-big", {"font-size": (r*0.76).toFixed(1)+"px"});
+    txt(cx, cy+r*0.40, "км/ч", "svg-unit", {"font-size":"9.5px"});
+    txt(cx, cy+r*0.63, "средняя 41.8 км/ч", "svg-lbl");
+
+    function sideStat(cx, top, caption, value, unit, valueColor, barFrac){
+      txt(cx, top+8, caption, "svg-lbl", {"font-size":"7.6px"});
+      txt(cx, top+28, value, "svg-val", {"font-size":"20px", fill:valueColor || C.text});
+      txt(cx, top+40, unit, "svg-unit", {"font-size":"8px"});
+      if(barFrac != null){
+        const bw = 52, x = cx - bw/2, y = top + 46;
+        el("rect", {x:x, y:y, width:bw, height:2.8, rx:1.4, fill:C.track});
+        el("rect", {x:x, y:y, width:bw*Math.max(.03,barFrac), height:2.8, rx:1.4, fill:barFrac>0.8?C.warn:C.accent});
+      }
+    }
+    const sTop = H*0.35, sStep = H*0.10, lx = W*0.145, rx = W*0.855;
+    sideStat(lx, sTop, "РАСХОД", "6.9", "л/100 км", C.accent);
+    sideStat(lx, sTop+sStep, "ТОПЛИВО", "3.42", "л");
+    sideStat(lx, sTop+sStep*2, "МГНОВ. РАСХОД", "5.8", "л/ч");
+    sideStat(rx, sTop, "НАПРЯЖЕНИЕ", "14.1", "В", C.good);
+    sideStat(rx, sTop+sStep, "ВОЗДУХ", "24", "°C");
+    sideStat(rx, sTop+sStep*2, "НАГРУЗКА", "38", "%", C.text, 0.38);
+
+    const cLeft = 14, cRight = W-14, cTop = H*0.65, cBottom = H*0.905;
+    el("rect", {x:cLeft, y:cTop, width:cRight-cLeft, height:cBottom-cTop, rx:14, fill:"#0d151d", stroke:C.stroke, "stroke-width":1});
+    txt(cLeft+12, cTop+13, "ТЯГА · ДРОССЕЛЬ И НАДДУВ", "svg-lbl svg-left", {"font-size":"7.6px"});
+    const x1b = cLeft+8, x2b = cRight-8;
+    function barRow(labelY, label, value, frac, color, dangerFrom){
+      txt(x1b, labelY, label, "svg-lbl svg-left", {"font-size":"8.4px"});
+      txt(x2b, labelY, value, "svg-val", {"font-size":"9.5px", "text-anchor":"end"});
+      const y = labelY + 6, h = 8;
+      el("rect", {x:x1b, y:y, width:x2b-x1b, height:h, rx:4, fill:C.track});
+      if(dangerFrom != null){
+        const dx = x1b + (x2b-x1b)*dangerFrom;
+        el("rect", {x:dx, y:y, width:x2b-dx, height:h, rx:4, fill:C.danger, opacity:".33"});
+      }
+      if(frac > 0.005) el("rect", {x:x1b, y:y, width:(x2b-x1b)*frac, height:h, rx:4, fill:color});
+    }
+    barRow(cTop + 29, "ДРОССЕЛЬ", "18 %", 0.18, C.accent, null);
+    barRow(cTop + 52, "ВПУСК MAP", "112 кПа", 112/250, C.good, 220/250);
+    el("line", {x1:x1b, y1:cTop+70, x2:x2b, y2:cTop+70, stroke:"#1f2d3a", "stroke-width":1});
+    const gap = 5, tTop = cTop + 76, tH = 39, tW = (x2b - x1b - gap*2)/3;
+    function gpsTile(x, caption, value, valColor, dotColor){
+      el("rect", {x:x, y:tTop, width:tW, height:tH, rx:9, fill:"#13212c", stroke:"#223543", "stroke-width":1});
+      el("circle", {cx:x+8, cy:tTop+10, r:1.9, fill:dotColor});
+      txt(x+13, tTop+12.5, caption, "svg-lbl", {"font-size":"6.8px", "text-anchor":"start", fill:C.muted});
+      txt(x+8, tTop+30, value, "svg-val", {"font-size":"12.5px", "text-anchor":"start", fill:valColor});
+    }
+    gpsTile(x1b, "GPS", "71 км/ч", C.accent, C.accent);
+    gpsTile(x1b + tW + gap, "ВЫСОТА", "145 м", C.text, C.good);
+    gpsTile(x1b + (tW + gap)*2, "УКЛОН", "+2.1 %", C.good, C.good);
+
+    const left = 14, colW = (W-28)/4;
+    const foot = [["ПУТЬ","128.4 км",C.accent],["ВСЕГО","2:14",C.text],["В ДВИЖ.","1:58",C.good],["СТОЯНКА","0:16",C.warn]];
+    foot.forEach((f,i)=>{
+      const fx = left + colW*(i+0.5);
+      txt(fx, H-32, f[0], "svg-lbl", {"font-size":"7.2px"});
+      txt(fx, H-16, f[1], "svg-val", {"font-size":"12.5px", fill:f[2]});
+    });
+  }
+  render();
+  window.addEventListener("resize", render);
+})();
+</script>
+</body>
+</html>

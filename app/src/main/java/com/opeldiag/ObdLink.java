@@ -1,0 +1,601 @@
+package com.opeldiag;
+
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.content.Context;
+
+import com.opeldiag.core.Elm327Client;
+import com.opeldiag.core.EngineConfig;
+import com.opeldiag.core.FuelEstimator;
+import com.opeldiag.core.Obd;
+import com.opeldiag.core.PollScheduler;
+import com.opeldiag.core.Sensor;
+import com.opeldiag.core.Snapshot;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Одна сессия связи с ELM327 для экрана. Держит Bluetooth-сокет, протокол,
+ * фоновый поток и опрос датчиков. В демо-режиме машина не нужна.
+ */
+public class ObdLink {
+
+    public interface LogSink {
+        void log(String message);
+    }
+
+    public interface PollListener {
+        void onValue(Sensor sensor, double value, long timeMs);
+
+        void onCycle(Snapshot snapshot);
+
+        void onError(String message);
+    }
+
+    private static final int PAUSE_STEP_MS = 120;
+    private static final int PAUSE_AFTER_RESET_MS = 600;
+    private static final int STEP_TIMEOUT_MS = 8000;
+    private static final int OBD_TIMEOUT_MS = 15000;
+    private static final int DEMO_PERIOD_MS = 350;
+
+    private final Context context;
+    private final LogSink sink;
+    private final Set<Integer> warnedPids = new HashSet<>();
+    private final Elm327Client elm = new Elm327Client();
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private volatile boolean protocolReady;
+    private volatile boolean polling;
+    private volatile boolean closed;
+    private volatile boolean atrvWarned;
+    private volatile int sessionId;
+    private volatile PollListener pollListener;
+    private Snapshot lastSnapshot = new Snapshot(0);
+    private int pollTick;
+
+    public ObdLink(Context context, LogSink sink) {
+        this.context = context.getApplicationContext();
+        this.sink = sink != null ? sink : message -> { };
+    }
+
+    public void execute(Runnable task) {
+        if (closed) {
+            return;
+        }
+        try {
+            worker.execute(task);
+        } catch (RuntimeException e) {
+            AppLog.w("obd", "задача не запущена: " + e.getMessage());
+        }
+    }
+
+    public boolean hasDevice() {
+        return Settings.deviceAddress(context) != null;
+    }
+
+    public boolean isDemo() {
+        return Settings.demo(context);
+    }
+
+    public String deviceName() {
+        return Settings.deviceName(context);
+    }
+
+    public int stepTimeoutMs() {
+        return STEP_TIMEOUT_MS;
+    }
+
+    public void rememberDevice(String address, String name) {
+        Settings.saveDevice(context, address, name);
+    }
+
+    public void connect() throws IOException {
+        if (elm.isConnected()) {
+            LinkStatus.connected("сокет уже открыт");
+            return;
+        }
+        String address = Settings.deviceAddress(context);
+        if (address == null || address.isEmpty()) {
+            LinkStatus.error("адаптер не выбран");
+            throw new IOException("адаптер не выбран");
+        }
+        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        if (adapter == null) {
+            LinkStatus.error("Bluetooth не найден");
+            throw new IOException("Bluetooth не найден");
+        }
+        BluetoothDevice device;
+        try {
+            device = adapter.getRemoteDevice(address);
+        } catch (IllegalArgumentException e) {
+            LinkStatus.error("неверный адрес адаптера");
+            throw new IOException("неверный адрес адаптера");
+        }
+        log("соединяюсь с " + Settings.deviceName(context));
+        LinkStatus.connecting("соединяюсь с " + Settings.deviceName(context));
+        AppLog.i("obd", "connect → " + address + " / " + Settings.deviceName(context));
+        try {
+            elm.connect(device);
+        } catch (SecurityException e) {
+            LinkStatus.error("нет разрешения Bluetooth");
+            AppLog.e("obd", "нет разрешения Bluetooth", e);
+            throw new IOException("нет разрешения Bluetooth");
+        } catch (IOException e) {
+            LinkStatus.error("сокет не открылся: " + e.getMessage());
+            AppLog.e("obd", "сокет не открылся", e);
+            throw e;
+        }
+        log("соединение установлено");
+        LinkStatus.connecting("сокет открыт, проверяю протокол");
+        AppLog.i("obd", "сокет открыт");
+        protocolReady = false;
+    }
+
+    public void setTimeout(int millis) {
+        elm.setTimeout(millis);
+    }
+
+    public void resetAdapter() throws IOException {
+        protocolReady = false;
+        LinkStatus.connecting("сброс адаптера");
+        send("ATZ");
+        pause(PAUSE_AFTER_RESET_MS);
+        send("ATE0");
+        send("ATST FF");
+        send("ATAT1");
+    }
+
+    /** Автоопределение протокола один раз, затем протокол закрепляется. */
+    public boolean prepareObd() throws IOException {
+        return prepareObd(true);
+    }
+
+    /**
+     * То же, но с выбором: запрашивать ли VIN автоматически. Экран «VIN»
+     * сам читает VIN и передаёт false, чтобы не слать 09 02 дважды.
+     */
+    public boolean prepareObd(boolean autoVin) throws IOException {
+        return ensureProtocol(true, autoVin);
+    }
+
+    private boolean ensureProtocol(boolean verbose) throws IOException {
+        return ensureProtocol(verbose, true);
+    }
+
+    private boolean ensureProtocol(boolean verbose, boolean autoVin) throws IOException {
+        connect();
+        elm.setTimeout(OBD_TIMEOUT_MS);
+        if (protocolReady) {
+            LinkStatus.connected("протокол уже определён");
+            if (autoVin) {
+                autoReadVinIfNeeded();
+            }
+            return true;
+        }
+        LinkStatus.connecting("определяю протокол (0100)");
+        String answer;
+        if (verbose) {
+            send("ATSP0");
+        } else {
+            sendQuiet("ATSP0");
+        }
+        pause(400);
+        answer = verbose ? send("0100") : sendQuiet("0100");
+        if (!answer.contains("41 00")) {
+            if (verbose) {
+                log("автопоиск не дал ответа на 0100");
+            }
+            LinkStatus.error("0100 не ответил — протокол не определён");
+            AppLog.w("obd", "0100 не ответил: " + (answer.isEmpty() ? "(пусто)" : answer));
+            return false;
+        }
+        String chosen = verbose ? send("ATDPN") : sendQuiet("ATDPN");
+        if (chosen.trim().matches("A?3")) {
+            if (verbose) {
+                send("ATSP3");
+                log("протокол закреплён: ISO 9141-2");
+            } else {
+                sendQuiet("ATSP3");
+            }
+        }
+        protocolReady = true;
+        LinkStatus.connected("протокол " + chosen.trim() + " определён");
+        AppLog.i("obd", "протокол: " + chosen.trim());
+        if (autoVin) {
+            autoReadVinIfNeeded();
+        }
+        return true;
+    }
+
+    /**
+     * Один раз при первом успешном подключении пробует прочитать VIN
+     * стандартным запросом 09 02 (обычный OBD, без KWP2000). Если блок
+     * ответил NO DATA, попытка помечается и опрос больше не задерживает;
+     * вручную VIN читается с экрана «VIN».
+     */
+    public void autoReadVinIfNeeded() {
+        if (Settings.vinAutoTried(context)) {
+            return;
+        }
+        try {
+            String raw = sendQuiet("0902");
+            String vin = Obd.vin(raw);
+            if (Obd.isValidVin(vin)) {
+                Settings.saveVin(context, vin, Settings.VIN_SOURCE_OBD);
+                log("VIN прочитан автоматически: " + vin);
+                AppLog.i("vin", "авто 09 02 → " + vin);
+            } else {
+                Settings.markVinAutoTried(context);
+                String shown = raw == null ? "" : raw.replace('\n', ' ').replace('\r', ' ').trim();
+                if (shown.isEmpty()) {
+                    shown = "(пусто)";
+                }
+                log("VIN автоматически не прочитан (09 02 → " + shown + ")");
+                AppLog.i("vin", "авто 09 02 без VIN: " + shown);
+            }
+        } catch (IOException e) {
+            // не помечаем попытку: при следующем подключении попробуем ещё раз
+            AppLog.w("vin", "авто 09 02: " + e.getMessage());
+        } catch (RuntimeException e) {
+            AppLog.w("vin", "авто 09 02 сбой: " + e.getMessage());
+        }
+    }
+
+    public String send(String command) throws IOException {
+        try {
+            String answer = elm.sendCommand(command);
+            log("  " + command + " → " + (answer.isEmpty() ? "(пусто)" : answer));
+            return answer;
+        } finally {
+            pause(PAUSE_STEP_MS);
+        }
+    }
+
+    public String sendQuiet(String command) throws IOException {
+        try {
+            return elm.sendCommand(command);
+        } finally {
+            // K-линии нужна пауза между кадрами: без неё ECU иногда отвечает NO DATA.
+            pause(PAUSE_STEP_MS);
+        }
+    }
+
+    /** Один PID с повтором: после паузы первый запрос на K-линии может не пройти. */
+    public List<Integer> queryPid(int pid) throws IOException {
+        String command = Obd.pidCommand(pid);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            List<Integer> data = Obd.payload(send(command), 0x41);
+            if (data.size() > 1) {
+                return data;
+            }
+            if (attempt == 0) {
+                pause(150);
+            }
+        }
+        return new ArrayList<>();
+    }
+
+    /** Тихий опрос для записи и графиков: без эха команд, с повтором при отказе. */
+    public Double readPidQuiet(int pid) throws IOException {
+        String command = Obd.pidCommand(pid);
+        String raw = "";
+        for (int attempt = 0; attempt < 2; attempt++) {
+            raw = sendQuiet(command);
+            List<Integer> data = Obd.payload(raw, 0x41);
+            if (data.size() > 1) {
+                Double value = Obd.numeric(pid, data.subList(1, data.size()));
+                if (value != null) {
+                    return value;
+                }
+            }
+            if (attempt == 0) {
+                pause(120);
+            }
+        }
+        if (warnedPids.add(pid)) {
+            log(command + " → " + (raw.isEmpty() ? "(пусто)" : raw) + " — пропуск");
+            AppLog.w("obd", command + " → "
+                    + (raw.isEmpty() ? "(пусто)" : raw) + " — пропуск");
+        }
+        return null;
+    }
+
+    private Double readVoltageQuiet() throws IOException {
+        String raw = sendQuiet("ATRV");
+        if (raw != null) {
+            Matcher m = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*V", Pattern.CASE_INSENSITIVE)
+                    .matcher(raw);
+            if (m.find()) {
+                try {
+                    return Double.parseDouble(m.group(1).replace(',', '.'));
+                } catch (NumberFormatException ignored) {
+                    // ниже сообщим один раз
+                }
+            }
+        }
+        if (!atrvWarned) {
+            atrvWarned = true;
+            log("ATRV → " + (raw == null || raw.isEmpty() ? "(пусто)" : raw)
+                    + " — напряжение не распознано");
+            AppLog.w("obd", "ATRV → " + (raw == null || raw.isEmpty() ? "(пусто)" : raw)
+                    + " — напряжение не распознано");
+        }
+        return null;
+    }
+
+    public static final class DistanceCounters {
+        /** PID 0x31: расстояние с момента сброса кодов, км; null — блок не отдал. */
+        public final Double sinceCodesClearedKm;
+        /** PID 0x21: расстояние с горящей лампой MIL, км; null — блок не отдал. */
+        public final Double withMilKm;
+
+        public DistanceCounters(Double sinceCodesClearedKm, Double withMilKm) {
+            this.sinceCodesClearedKm = sinceCodesClearedKm;
+            this.withMilKm = withMilKm;
+        }
+    }
+
+    /**
+     * Пытается прочитать стандартные счётчики расстояния. Это не одометр:
+     * PID 31 обнуляется вместе с кодами, PID 21 идёт только при горящей лампе.
+     * На EDC15M оба PIDs выше 0x20 не поддерживаются — вернутся null.
+     */
+    public DistanceCounters readDistanceCounters() throws IOException {
+        Double sinceClear = readPidQuiet(0x31);
+        pause(150);
+        Double withMil = readPidQuiet(0x21);
+        return new DistanceCounters(sinceClear, withMil);
+    }
+
+    public Double readSensor(Sensor sensor) throws IOException {
+        if (sensor == Sensor.VOLTAGE) {
+            return readVoltageQuiet();
+        }
+        if (sensor == Sensor.FUEL) {
+            return null;
+        }
+        if (sensor.pid >= 0) {
+            return readPidQuiet(sensor.pid);
+        }
+        return null;
+    }
+
+    /** Разовый снимок выбранных датчиков (для кнопки «Снимок OBD»). */
+    public Snapshot readSnapshot(List<Sensor> sensors) throws IOException {
+        Snapshot snapshot = new Snapshot(System.currentTimeMillis());
+        for (Sensor sensor : sensors) {
+            if (sensor == Sensor.FUEL) {
+                continue;
+            }
+            Double value = readSensor(sensor);
+            snapshot.set(sensor, value);
+        }
+        Double fuel = computeFuel(snapshot);
+        snapshot.set(Sensor.FUEL, fuel);
+        snapshot.timeMs = System.currentTimeMillis();
+        return snapshot;
+    }
+
+    private Double computeFuel(Snapshot snapshot) {
+        Double rpm = snapshot.get(Sensor.RPM);
+        Double map = snapshot.get(Sensor.MAP);
+        Double air = snapshot.get(Sensor.INTAKE);
+        if (rpm == null || map == null || air == null) {
+            return null;
+        }
+        EngineConfig config = Settings.engineConfig(context);
+        Double speed = snapshot.get(Sensor.SPEED);
+        double lph = FuelEstimator.estimateLph(rpm, map, air, speed == null ? 0 : speed, config);
+        return Math.max(0.0, Math.min(50.0, lph));
+    }
+
+    // --- Опрос в реальном времени ---
+
+    public void startPolling(PollListener listener) {
+        if (closed) {
+            return;
+        }
+        stopPolling();
+        int id = ++sessionId;
+        pollListener = listener;
+        polling = true;
+        try {
+            if (Settings.demo(context)) {
+                LinkStatus.demo("демо-режим");
+                worker.execute(() -> demoLoop(id));
+            } else {
+                LinkStatus.connecting("запуск опроса");
+                worker.execute(() -> pollInit(id));
+            }
+        } catch (RuntimeException e) {
+            polling = false;
+            pollListener = null;
+            LinkStatus.error("не удалось запустить опрос: " + e.getMessage());
+            AppLog.e("obd", "не удалось запустить опрос", e);
+            if (listener != null) {
+                listener.onError("соединение закрыто");
+            }
+        }
+    }
+
+    public void stopPolling() {
+        polling = false;
+        sessionId++;
+        pollListener = null;
+        LinkStatus.paused("опрос остановлен");
+    }
+
+    private boolean active(int id) {
+        return polling && !closed && id == sessionId;
+    }
+
+    private void pollInit(int id) {
+        if (!active(id)) {
+            return;
+        }
+        try {
+            if (!ensureProtocol(false)) {
+                fail(id, "не удалось определить протокол: 0100 не ответил");
+                return;
+            }
+            lastSnapshot = new Snapshot(System.currentTimeMillis());
+            pollTick = 0;
+            pollStep(id);
+        } catch (IOException e) {
+            fail(id, "ошибка связи: " + e.getMessage());
+        } catch (RuntimeException e) {
+            fail(id, "сбой подключения: " + e.getMessage());
+        }
+    }
+
+    private void pollStep(int id) {
+        if (!active(id)) {
+            return;
+        }
+        PollListener listener = pollListener;
+        if (listener == null) {
+            return;
+        }
+        try {
+            Snapshot snapshot = lastSnapshot.copy();
+            snapshot.timeMs = System.currentTimeMillis();
+            List<Sensor> due = PollScheduler.due(pollTick++);
+            boolean gotValue = false;
+            for (Sensor sensor : due) {
+                if (!active(id)) {
+                    return;
+                }
+                Double value = readSensor(sensor);
+                if (value != null) {
+                    gotValue = true;
+                    snapshot.set(sensor, value);
+                    lastSnapshot.set(sensor, value);
+                    listener.onValue(sensor, value, System.currentTimeMillis());
+                }
+            }
+            Double fuel = computeFuel(snapshot);
+            if (fuel != null) {
+                gotValue = true;
+                snapshot.set(Sensor.FUEL, fuel);
+                lastSnapshot.set(Sensor.FUEL, fuel);
+                listener.onValue(Sensor.FUEL, fuel, System.currentTimeMillis());
+            }
+            if (gotValue) {
+                LinkStatus.touch();
+            }
+            snapshot.timeMs = System.currentTimeMillis();
+            lastSnapshot.timeMs = snapshot.timeMs;
+            listener.onCycle(snapshot);
+            if (active(id)) {
+                worker.execute(() -> pollStep(id));
+            }
+        } catch (IOException e) {
+            fail(id, "ошибка связи: " + e.getMessage());
+        } catch (RuntimeException e) {
+            fail(id, "сбой опроса: " + e.getMessage());
+        }
+    }
+
+    private void fail(int id, String message) {
+        if (id != sessionId) {
+            return;
+        }
+        PollListener listener = pollListener;
+        polling = false;
+        pollListener = null;
+        LinkStatus.error(message);
+        AppLog.e("obd", message);
+        if (listener != null) {
+            listener.onError(message);
+        }
+    }
+
+    private void demoLoop(int id) {
+        long start = System.currentTimeMillis();
+        EngineConfig config = Settings.engineConfig(context);
+        while (active(id)) {
+            long now = System.currentTimeMillis();
+            double t = (now - start) / 1000.0;
+            Snapshot snapshot = new Snapshot(now);
+            double rpm = clamp(850 + 2400 * (0.5 + 0.5 * Math.sin(t / 9.0))
+                    + 250 * Math.sin(t / 1.7), 700, 6000);
+            double load = clamp(18 + 45 * (0.5 + 0.5 * Math.sin(t / 7.0 + 0.6))
+                    + 8 * Math.sin(t * 1.3), 5, 100);
+            double speed = Math.max(0, 50 + 55 * Math.sin(t / 11.0) - 10 * Math.cos(t / 5.0));
+            double coolant = 72 + 18 * (1 - Math.exp(-t / 30.0)) + 1.5 * Math.sin(t / 3.0);
+            double air = 8 + 3 * Math.sin(t / 17.0);
+            double map = clamp(38 + 95 * (load / 100.0) + 6 * Math.sin(t * 0.9), 25, 250);
+            double throttle = Math.min(95, load * 0.9 + 4);
+            double voltage = 14.1 - 0.25 * Math.sin(t / 4.0);
+            double fuel = FuelEstimator.estimateLph(rpm, map, air, speed, config);
+            snapshot.set(Sensor.RPM, rpm);
+            snapshot.set(Sensor.SPEED, speed);
+            snapshot.set(Sensor.LOAD, load);
+            snapshot.set(Sensor.COOLANT, coolant);
+            snapshot.set(Sensor.INTAKE, air);
+            snapshot.set(Sensor.MAP, map);
+            snapshot.set(Sensor.THROTTLE, throttle);
+            snapshot.set(Sensor.VOLTAGE, voltage);
+            snapshot.set(Sensor.FUEL, fuel);
+            PollListener listener = pollListener;
+            if (listener != null && active(id)) {
+                for (Sensor sensor : Sensor.values()) {
+                    Double value = snapshot.get(sensor);
+                    if (value != null) {
+                        listener.onValue(sensor, value, now);
+                    }
+                }
+                listener.onCycle(snapshot);
+                LinkStatus.touch();
+            }
+            try {
+                Thread.sleep(DEMO_PERIOD_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    public void pause(int millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void log(String message) {
+        sink.log(message);
+    }
+
+    public void close() {
+        closed = true;
+        polling = false;
+        sessionId++;
+        pollListener = null;
+        // Сначала закрываем сокет: это разблокирует чтение в рабочем потоке,
+        // потом останавливаем сам поток. Наоборот получалась гонка при выходе.
+        elm.close();
+        worker.shutdownNow();
+        LinkStatus.offline("соединение закрыто");
+        AppLog.i("obd", "close");
+    }
+
+    /** Для отладочной строки: "%.1f" без лишних зависимостей. */
+    public static String fixed(double value) {
+        return String.format(Locale.US, "%.1f", value);
+    }
+}

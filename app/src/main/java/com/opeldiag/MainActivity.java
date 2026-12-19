@@ -1,0 +1,766 @@
+package com.opeldiag;
+
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.opeldiag.core.Obd;
+import com.opeldiag.core.Sensor;
+import com.opeldiag.core.Snapshot;
+
+import java.io.File;
+import java.io.IOException;
+import java.text.SimpleDateFormat;
+import java.util.Arrays;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Главный экран: выбор адаптера, проба связи, вход в разделы и запись лога.
+ * Соединение с адаптером живёт только пока экран активен; при уходе в другой
+ * раздел сокет освобождается, чтобы следующий экран мог подключиться.
+ */
+public class MainActivity extends BaseActivity {
+
+    private static final int PROBE_TIMEOUT_MS = 25000;
+    private static final int STEP_TIMEOUT_MS = 8000;
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss", Locale.US);
+
+    private final StringBuilder recent = new StringBuilder();
+    private TextView crashBanner;
+    private TextView heroDevice;
+    private TextView heroDetail;
+    private TextView demoBadge;
+    private View heroDot;
+    private TextView recordTitle;
+    private TextView recordSubtitle;
+    private TextView vinSubtitle;
+    private ImageView recordIcon;
+    private LinearLayout heroActions;
+    private ObdLink link;
+    private volatile boolean recording;
+    private volatile CsvRecorder activeRecorder;
+    private volatile File lastLog;
+    private final Object recordLock = new Object();
+    private int recordGen;
+    private String actionsAddress;
+    private boolean actionsBuilt;
+    private boolean resumed;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setTitle("OpelDiag 0.22 · Omega B 2.2 DTI");
+        setContentView(buildLayout());
+        updateStatus();
+        setupCrashBanner();
+        if (Settings.deviceAddress(this) == null) {
+            log("выбери адаптер один раз — дальше приложение его запомнит");
+            pickAdapter(this::onAdapterChosen);
+        } else {
+            log("адаптер сохранён: " + Settings.deviceName(this) + " — жми «Проба связи»");
+        }
+    }
+
+    @Override
+    protected boolean isRootScreen() {
+        return true;
+    }
+
+    private static final class Tile {
+        final LinearLayout root;
+        final TextView title;
+        final TextView subtitle;
+        final ImageView icon;
+
+        Tile(LinearLayout root, TextView title, TextView subtitle, ImageView icon) {
+            this.root = root;
+            this.title = title;
+            this.subtitle = subtitle;
+            this.icon = icon;
+        }
+    }
+
+    private ScrollView buildLayout() {
+        ScrollView page = new ScrollView(this);
+        page.setFillViewport(true);
+        page.setBackgroundColor(Ui.BG);
+        page.setVerticalScrollBarEnabled(false);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 24));
+
+        crashBanner = Ui.warningBanner(this);
+        crashBanner.setOnClickListener(v -> ReportShare.share(this));
+        LinearLayout.LayoutParams crashParams = Ui.matchWrap();
+        crashParams.bottomMargin = Ui.dp(this, 10);
+        root.addView(crashBanner, crashParams);
+
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 16));
+        hero.setBackground(Ui.card(this, 20, Ui.SURFACE, Ui.STROKE));
+
+        LinearLayout heroTop = new LinearLayout(this);
+        heroTop.setOrientation(LinearLayout.HORIZONTAL);
+        heroTop.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        heroDot = new View(this);
+        heroDot.setBackground(Ui.rounded(this, 5, Ui.MUTED, 0, 0));
+        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(
+                Ui.dp(this, 8), Ui.dp(this, 8));
+        dotParams.rightMargin = Ui.dp(this, 8);
+        heroTop.addView(heroDot, dotParams);
+        heroTop.addView(Ui.caption(this, "Подключение"),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        demoBadge = Ui.text(this, "ДЕМО", 10, Ui.WARN);
+        demoBadge.setTypeface(Ui.medium(this));
+        demoBadge.setLetterSpacing(0.12f);
+        demoBadge.setPadding(Ui.dp(this, 8), Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3));
+        demoBadge.setBackground(Ui.rounded(this, 100, Ui.WARN_SOFT, 0, 0));
+        demoBadge.setVisibility(View.GONE);
+        heroTop.addView(demoBadge);
+        hero.addView(heroTop, Ui.matchWrap());
+
+        heroDevice = Ui.text(this, "Адаптер не выбран", 24, Ui.TEXT);
+        heroDevice.setTypeface(Ui.display(this));
+        heroDevice.setSingleLine(true);
+        heroDevice.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        heroDevice.setPadding(0, Ui.dp(this, 9), 0, 0);
+        hero.addView(heroDevice, Ui.matchWrap());
+
+        heroDetail = Ui.text(this, "ELM327 Bluetooth SPP", 12, Ui.MUTED);
+        heroDetail.setTypeface(Ui.medium(this));
+        heroDetail.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 14));
+        hero.addView(heroDetail, Ui.matchWrap());
+
+        heroActions = new LinearLayout(this);
+        heroActions.setOrientation(LinearLayout.HORIZONTAL);
+        hero.addView(heroActions, Ui.matchWrap());
+        root.addView(hero, Ui.matchWrap());
+
+        addSection(root, "Разделы", 16);
+        addTileRow(root,
+                createTile("Показатели", "живые значения", R.drawable.ic_gauge, Ui.ACCENT,
+                        v -> openScreen(LiveDataActivity.class)),
+                createTile("Панель", "шкалы приборов", R.drawable.ic_dashboard, Ui.ACCENT,
+                        v -> openScreen(DashboardActivity.class)));
+        addTileRow(root,
+                createTile("Графики", "кривые онлайн", R.drawable.ic_graph, Ui.GOOD,
+                        v -> openScreen(GraphActivity.class)),
+                createTile("Ошибки", "коды и кадры", R.drawable.ic_alert, Ui.WARN,
+                        v -> openScreen(ErrorsActivity.class)));
+        addTileRow(root,
+                createTile("Поездка", "поездка и статистика", R.drawable.ic_route, Ui.GOOD,
+                        v -> openScreen(TripActivity.class)),
+                createTile("Логи", "CSV-файлы", R.drawable.ic_logs, Ui.ACCENT,
+                        v -> openScreen(LogsActivity.class)));
+        Tile vinTile = createTile("VIN", "номер кузова", R.drawable.ic_vin, Ui.ACCENT,
+                v -> openScreen(VinActivity.class));
+        vinSubtitle = vinTile.subtitle;
+        addTileRow(root,
+                createTile("Снимок OBD", "разовый опрос", R.drawable.ic_scan, Ui.ACCENT,
+                        v -> runObdData()),
+                vinTile);
+
+        Tile recordTile = createTile("Запись лога", "CSV онлайн", R.drawable.ic_record,
+                Ui.ACCENT, v -> toggleRecording());
+        recordTitle = recordTile.title;
+        recordSubtitle = recordTile.subtitle;
+        recordIcon = recordTile.icon;
+        addTileRow(root, recordTile,
+                createTile("Поделиться", "отправить лог", R.drawable.ic_share, Ui.ACCENT,
+                        v -> shareLastLog()));
+        addTileRow(root,
+                createTile("Настройки", "адаптер, калибровка, пробег", R.drawable.ic_settings, Ui.ACCENT,
+                        v -> openScreen(SettingsActivity.class)),
+                createTile("Диагностика", "журнал и отчёт", R.drawable.ic_logs, Ui.WARN,
+                        v -> openScreen(DiagnosticsActivity.class)));
+
+        page.addView(root, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return page;
+    }
+
+    private LinearLayout.LayoutParams actionParams(boolean left) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                0, Ui.dp(this, 48), 1f);
+        int m = Ui.dp(this, 4);
+        params.setMargins(left ? 0 : m, 0, left ? m : 0, 0);
+        return params;
+    }
+
+    private void addSection(LinearLayout root, String text, int topDp) {
+        TextView caption = Ui.caption(this, text);
+        LinearLayout.LayoutParams params = Ui.matchWrap();
+        params.topMargin = Ui.dp(this, topDp);
+        params.bottomMargin = Ui.dp(this, 4);
+        params.leftMargin = Ui.dp(this, 4);
+        root.addView(caption, params);
+    }
+
+    private Tile createTile(String title, String subtitle, int iconRes, int tint,
+                            View.OnClickListener action) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.HORIZONTAL);
+        tile.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        tile.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
+        tile.setBackground(Ui.clickable(this, 14, Ui.SURFACE, Ui.STROKE, 0x33FFFFFF));
+        tile.setOnClickListener(action);
+
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setColorFilter(tint);
+        icon.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
+        icon.setBackground(Ui.rounded(this, 10, softFor(tint), 0, 0));
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(
+                Ui.dp(this, 34), Ui.dp(this, 34));
+        iconParams.rightMargin = Ui.dp(this, 9);
+        tile.addView(icon, iconParams);
+
+        LinearLayout textColumn = new LinearLayout(this);
+        textColumn.setOrientation(LinearLayout.VERTICAL);
+        TextView titleView = Ui.text(this, title, 14, Ui.TEXT);
+        titleView.setTypeface(Ui.display(this));
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView subtitleView = Ui.text(this, subtitle, 10, Ui.MUTED);
+        subtitleView.setSingleLine(true);
+        subtitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        textColumn.addView(titleView, Ui.matchWrap());
+        textColumn.addView(subtitleView, Ui.matchWrap());
+        tile.addView(textColumn, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return new Tile(tile, titleView, subtitleView, icon);
+    }
+
+    private int softFor(int tint) {
+        if (tint == Ui.WARN) {
+            return Ui.WARN_SOFT;
+        }
+        if (tint == Ui.GOOD) {
+            return android.graphics.Color.rgb(15, 46, 33);
+        }
+        if (tint == Ui.MUTED) {
+            return android.graphics.Color.rgb(29, 39, 50);
+        }
+        return Ui.ACCENT_SOFT;
+    }
+
+    private void addTileRow(LinearLayout root, Tile left, Tile right) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.addView(left.root, tileParams(true));
+        row.addView(right.root, tileParams(false));
+        root.addView(row, Ui.matchWrap());
+    }
+
+    private LinearLayout.LayoutParams tileParams(boolean left) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                0, Ui.dp(this, 62), 1f);
+        int m = Ui.dp(this, 4);
+        params.setMargins(left ? 0 : m, m, left ? m : 0, m);
+        return params;
+    }
+
+    private void openScreen(Class<?> activityClass) {
+        if (recording) {
+            toast("Идёт запись лога — сначала останови её");
+            return;
+        }
+        startActivity(new Intent(this, activityClass));
+    }
+
+    private void onAdapterChosen() {
+        updateStatus();
+        String address = Settings.deviceAddress(this);
+        log("выбран: " + Settings.deviceName(this)
+                + (address == null ? "" : " (" + address + ")"));
+    }
+
+    private void setupCrashBanner() {
+        if (crashBanner == null || !AppLog.hasUnseenCrash(this)) {
+            return;
+        }
+        crashBanner.setText("⚠  Прошлый запуск завершился сбоем. Нажми, чтобы отправить отчёт");
+        crashBanner.setVisibility(View.VISIBLE);
+        AppLog.markCrashesSeen(this);
+        new AlertDialog.Builder(this)
+                .setTitle("Прошлый запуск завершился сбоем")
+                .setMessage("Отчёт сохранён. Отправить его разработчику?")
+                .setPositiveButton("Отправить", (dialog, which) -> ReportShare.share(this))
+                .setNeutralButton("Открыть диагностику", (dialog, which) ->
+                        startActivity(new Intent(this, DiagnosticsActivity.class)))
+                .setNegativeButton("Позже", null)
+                .show();
+    }
+
+    private void updateStatus() {
+        if (heroDevice == null) {
+            return;
+        }
+        String address = Settings.deviceAddress(this);
+        LinkStatus.Snapshot state = LinkStatus.get();
+        if (address != null) {
+            heroDevice.setText(Settings.deviceName(this));
+            heroDetail.setText("Bluetooth SPP · " + address + " · " + state.label());
+            heroDetail.setTextColor(state.color());
+            heroDot.setBackground(Ui.rounded(this, 5, state.color(), 0, 0));
+        } else {
+            heroDevice.setText("Адаптер не выбран");
+            heroDetail.setText("ELM327 Bluetooth SPP · нет связи");
+            heroDetail.setTextColor(Ui.MUTED);
+            heroDot.setBackground(Ui.rounded(this, 5, Ui.MUTED, 0, 0));
+        }
+        demoBadge.setVisibility(Settings.demo(this) ? View.VISIBLE : View.GONE);
+        if (vinSubtitle != null) {
+            String vin = Settings.vin(this);
+            vinSubtitle.setText(vin.isEmpty() ? "номер кузова" : vin);
+        }
+        if (heroActions == null) {
+            return;
+        }
+        boolean same = actionsAddress == null ? address == null : actionsAddress.equals(address);
+        if (actionsBuilt && same) {
+            return;
+        }
+        actionsBuilt = true;
+        actionsAddress = address;
+        heroActions.removeAllViews();
+        if (address != null) {
+            Button probe = Ui.primaryButton(this, "Проба связи", v -> runProbe());
+            heroActions.addView(probe, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
+        } else {
+            Button pick = Ui.primaryButton(this, "Выбрать адаптер",
+                    v -> pickAdapter(this::onAdapterChosen));
+            Button probe = Ui.button(this, "Проба связи", v -> runProbe());
+            heroActions.addView(pick, actionParams(true));
+            heroActions.addView(probe, actionParams(false));
+        }
+    }
+
+    @Override
+    protected void onLinkStatusTick() {
+        updateStatus();
+    }
+
+    private void toast(String message) {
+        AppLog.i("main", message);
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    private void setRecordingUi(boolean active) {
+        if (recordTitle == null) {
+            return;
+        }
+        recordTitle.setText(active ? "Стоп записи" : "Запись лога");
+        recordTitle.setTextColor(active ? Ui.DANGER : Ui.TEXT);
+        recordSubtitle.setText(active ? "идёт запись CSV" : "CSV онлайн");
+        recordIcon.setColorFilter(active ? Ui.DANGER : Ui.ACCENT);
+        recordIcon.setBackground(Ui.rounded(this, 10,
+                active ? Ui.DANGER_SOFT : Ui.ACCENT_SOFT, 0, 0));
+    }
+
+    // --- Проба связи ---
+
+    private void runProbe() {
+        ObdLink current = link;
+        if (current == null) {
+            return;
+        }
+        if (!requireDevice()) {
+            return;
+        }
+        clearRecent();
+        current.execute(() -> {
+            try {
+                current.connect();
+                current.setTimeout(PROBE_TIMEOUT_MS);
+                current.resetAdapter();
+                if (probeGenericObd(current)) {
+                    current.autoReadVinIfNeeded();
+                    return;
+                }
+                current.setTimeout(STEP_TIMEOUT_MS);
+                if (attempt(current, "ISO 9141-2 · адрес 10 · KW0 · 68 6A F1",
+                        "ATKW0", "ATSP3", "ATIIA 10", "ATIB 10", "ATSH 68 6A F1", "1A 90")) {
+                    return;
+                }
+                if (attempt(current, "ISO 9141-2 · адрес 33 · KW0 · 68 6A F1",
+                        "ATKW0", "ATSP3", "ATIIA 33", "ATIB 10", "ATSH 68 6A F1", "1A 90")) {
+                    return;
+                }
+                if (attempt(current, "ISO 9141-2 · адрес 10 · KW0 · 81 10 F1",
+                        "ATKW0", "ATSP3", "ATIIA 10", "ATSH 81 10 F1", "1A 90")) {
+                    return;
+                }
+                if (attempt(current, "KWP 5 бод · адрес 10 · 81 10 F1",
+                        "ATKW0", "ATSP4", "ATIIA 10", "ATSH 81 10 F1", "1A 90")) {
+                    return;
+                }
+                if (attempt(current, "KWP fast · 81 10 F1",
+                        "ATKW0", "ATSP5", "ATSH 81 10 F1", "1A 90")) {
+                    return;
+                }
+                log("=== ни один вариант не ответил ===");
+            } catch (IOException e) {
+                log("ошибка соединения: " + e.getMessage());
+                LinkStatus.error("проба: " + e.getMessage());
+                AppLog.e("probe", "ошибка соединения", e);
+            } catch (RuntimeException e) {
+                log("сбой пробы: " + e.getMessage());
+                LinkStatus.error("проба: " + e.getMessage());
+                AppLog.e("probe", "сбой пробы", e);
+            } finally {
+                ui.post(() -> showResult("Проба связи"));
+            }
+        });
+    }
+
+    private boolean probeGenericObd(ObdLink current) throws IOException {
+        log("--- OBD-II: автоопределение + 0100 ---");
+        current.send("ATSP0");
+        String answer = current.send("0100");
+        if (answer.contains("41")) {
+            log("*** шина отвечает на стандартный OBD-запрос ***");
+            return true;
+        }
+        current.pause(500);
+        answer = current.send("0100");
+        if (answer.contains("41")) {
+            log("*** шина отвечает на стандартный OBD-запрос ***");
+            return true;
+        }
+        return false;
+    }
+
+    private boolean attempt(ObdLink current, String title, String... commands) throws IOException {
+        log("--- " + title + " ---");
+        current.send("ATPC");
+        for (String command : commands) {
+            String answer = current.send(command);
+            if ("1A 90".equals(command)) {
+                String vin = Obd.vinFromKwp(answer);
+                if (Obd.isValidVin(vin)) {
+                    Settings.saveVin(this, vin, Settings.VIN_SOURCE_KWP);
+                    log("VIN (KWP2000, 1A 90): " + vin);
+                    AppLog.i("vin", "1A 90 → " + vin);
+                }
+            }
+            if (answer.contains("5A 90") || answer.contains("5A ")) {
+                log("*** рабочий вариант: " + title + " ***");
+                log("--- чтение кодов ---");
+                current.send("18 00 00 FF 00");
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // --- Разовые сценарии ---
+
+    private void runObdData() {
+        ObdLink current = link;
+        if (current == null || !requireDevice()) {
+            return;
+        }
+        clearRecent();
+        current.execute(() -> {
+            try {
+                if (!current.prepareObd()) {
+                    log("нет связи: 0100 не ответил");
+                    return;
+                }
+                List<Integer> first = current.queryPid(0x00);
+                if (first.size() < 2) {
+                    log("блок не ответил на 0100");
+                    return;
+                }
+                List<Integer> supported = Obd.supported(first.subList(1, first.size()), 0x00);
+                List<Integer> second = current.queryPid(0x20);
+                if (second.size() > 1) {
+                    supported.addAll(Obd.supported(second.subList(1, second.size()), 0x20));
+                }
+                log("поддержано PID: " + supported.size());
+                Snapshot snapshot = current.readSnapshot(Arrays.asList(Sensor.values()));
+                for (Sensor sensor : Sensor.values()) {
+                    Double value = snapshot.get(sensor);
+                    log(sensor.label + ": " + (value == null ? "—"
+                            : Ui.value(sensor, value) + " " + sensor.unit));
+                }
+                log("расход — оценка по MAP, оборотам и температуре воздуха");
+            } catch (IOException e) {
+                log("ошибка соединения: " + e.getMessage());
+                AppLog.e("snapshot", "ошибка соединения", e);
+            } catch (RuntimeException e) {
+                log("сбой: " + e.getMessage());
+                AppLog.e("snapshot", "сбой", e);
+            } finally {
+                ui.post(() -> showResult("Снимок OBD"));
+            }
+        });
+    }
+
+    // --- Запись CSV ---
+
+    private void toggleRecording() {
+        if (recording) {
+            stopRecording();
+        } else {
+            startRecording();
+        }
+    }
+
+    private void startRecording() {
+        ObdLink current = link;
+        if (current == null) {
+            return;
+        }
+        if (!Settings.demo(this) && !requireDevice()) {
+            return;
+        }
+        if (Settings.demo(this)) {
+            log("включён демо-режим — пишу сгенерированные данные");
+        }
+        final int gen;
+        synchronized (recordLock) {
+            if (recording) {
+                return;
+            }
+            recording = true;
+            gen = ++recordGen;
+        }
+        setRecordingUi(true);
+        CsvRecorder recorder = new CsvRecorder();
+        current.execute(() -> {
+            try {
+                File file = recorder.start(this);
+                synchronized (recordLock) {
+                    if (!recording || gen != recordGen) {
+                        // запись успели остановить, пока открывался файл
+                        recorder.close();
+                        return;
+                    }
+                    activeRecorder = recorder;
+                    lastLog = file;
+                    ui.post(() -> log("запись: " + file.getAbsolutePath()));
+                    current.startPolling(new ObdLink.PollListener() {
+                        private long lastScreen;
+
+                        @Override
+                        public void onValue(Sensor sensor, double value, long timeMs) {
+                            // строки пишутся по циклу в onCycle
+                        }
+
+                        @Override
+                        public void onCycle(Snapshot snapshot) {
+                            if (!recording) {
+                                return;
+                            }
+                            recorder.write(snapshot);
+                            long now = System.currentTimeMillis();
+                            if (now - lastScreen > 900) {
+                                lastScreen = now;
+                                Double rpm = snapshot.get(Sensor.RPM);
+                                Double coolant = snapshot.get(Sensor.COOLANT);
+                                Double fuel = snapshot.get(Sensor.FUEL);
+                                log((rpm == null ? "—" : Ui.value(Sensor.RPM, rpm)) + " об/мин  "
+                                        + (coolant == null ? "—" : Ui.value(Sensor.COOLANT, coolant))
+                                        + " °C  " + (fuel == null ? "—" : Ui.value(Sensor.FUEL, fuel))
+                                        + " л/ч");
+                            }
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            if (!recording) {
+                                return;
+                            }
+                            recording = false;
+                            recorder.close();
+                            activeRecorder = null;
+                            ui.post(() -> {
+                                setRecordingUi(false);
+                                log("запись прервана: " + message);
+                            });
+                        }
+                    });
+                }
+            } catch (IOException e) {
+                recording = false;
+                ui.post(() -> {
+                    setRecordingUi(false);
+                    log("не смог начать запись: " + e.getMessage());
+                });
+            } catch (RuntimeException e) {
+                recording = false;
+                recorder.close();
+                ui.post(() -> {
+                    setRecordingUi(false);
+                    log("не смог начать запись: " + e.getMessage());
+                });
+            }
+        });
+    }
+
+    private void stopRecording() {
+        ObdLink current = link;
+        synchronized (recordLock) {
+            recording = false;
+            recordGen++;
+            if (current != null) {
+                current.stopPolling();
+            }
+        }
+        setRecordingUi(false);
+        if (current != null) {
+            // закрываем файл в том же потоке, где идёт запись
+            current.execute(() -> {
+                CsvRecorder recorder = activeRecorder;
+                if (recorder != null) {
+                    recorder.close();
+                    activeRecorder = null;
+                    File file = recorder.file();
+                    log("запись остановлена: " + (file == null ? "—" : file.getAbsolutePath()));
+                }
+            });
+        } else {
+            CsvRecorder recorder = activeRecorder;
+            if (recorder != null) {
+                recorder.close();
+                activeRecorder = null;
+            }
+        }
+    }
+
+    private void shareLastLog() {
+        File file = lastLog;
+        if (file == null || !file.exists()) {
+            file = LogFiles.latest(this);
+        }
+        if (file == null) {
+            toast("Логов нет — сначала запиши лог кнопкой «Запись лога»");
+            return;
+        }
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/csv");
+        Uri uri = LogProvider.uriFor(file);
+        send.putExtra(Intent.EXTRA_STREAM, uri);
+        send.putExtra(Intent.EXTRA_SUBJECT, file.getName());
+        send.setClipData(ClipData.newRawUri(file.getName(), uri));
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        log("отдаю файл: " + file.getName());
+        startActivity(Intent.createChooser(send, "Куда отправить лог"));
+    }
+
+    private boolean requireDevice() {
+        if (recording) {
+            toast("Идёт запись — сначала останови её");
+            return false;
+        }
+        if (Settings.deviceAddress(this) == null) {
+            toast("Сначала выбери адаптер");
+            return false;
+        }
+        return true;
+    }
+
+    private void clearRecent() {
+        synchronized (recent) {
+            recent.setLength(0);
+        }
+    }
+
+    private void log(String message) {
+        AppLog.i("main", message);
+        synchronized (recent) {
+            recent.append(clock.format(new Date())).append("  ").append(message).append('\n');
+            if (recent.length() > 16000) {
+                recent.delete(0, recent.length() - 12000);
+            }
+        }
+    }
+
+    private void showResult(String title) {
+        if (!resumed || isFinishing() || isDestroyed()) {
+            return;
+        }
+        String text;
+        synchronized (recent) {
+            text = recent.toString();
+        }
+        if (text.trim().isEmpty()) {
+            return;
+        }
+        TextView body = Ui.text(this, text, 10.5f, Ui.TEXT);
+        body.setTypeface(Ui.mono(this));
+        body.setTextIsSelectable(true);
+        body.setLineSpacing(Ui.dp(this, 2), 1f);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8));
+        scroll.addView(body, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(scroll)
+                .setPositiveButton("Ок", null)
+                .setNeutralButton("Диагностика", (dialog, which) ->
+                        startActivity(new Intent(this, DiagnosticsActivity.class)))
+                .show();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        resumed = true;
+        if (link == null) {
+            link = new ObdLink(this, this::log);
+        }
+        AppLog.i("main", "главный экран открыт");
+        updateStatus();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        resumed = false;
+        AppLog.i("main", "главный экран закрыт");
+        if (recording) {
+            synchronized (recordLock) {
+                recording = false;
+                recordGen++;
+                if (link != null) {
+                    link.stopPolling();
+                }
+            }
+            log("запись остановлена (экран закрыт)");
+        }
+        if (activeRecorder != null) {
+            activeRecorder.close();
+            activeRecorder = null;
+        }
+        if (recordTitle != null) {
+            setRecordingUi(false);
+        }
+        if (link != null) {
+            link.close();
+            link = null;
+        }
+    }
+}
