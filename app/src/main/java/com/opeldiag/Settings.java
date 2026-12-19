@@ -43,13 +43,6 @@ public final class Settings {
     public static final String VIN_SOURCE_OBD = "obd";
     public static final String VIN_SOURCE_KWP = "kwp";
     public static final String VIN_SOURCE_MANUAL = "manual";
-    public static final String VIN_SOURCE_REFERENCE = "reference";
-
-    /**
-     * VIN из ScanMyOpel (прежняя версия показывала его как запасное значение).
-     * Используется, пока сканер ни разу не сохранил VIN.
-     */
-    public static final String REFERENCE_VIN = "W0L0VBF3511131752";
 
     private static final EnginePreset DEFAULT = EnginePreset.defaultPreset();
     public static final double DEFAULT_VOLUME = DEFAULT.displacementL;
@@ -221,23 +214,16 @@ public final class Settings {
         return name == null || name.isEmpty() ? "адаптер" : name;
     }
 
-    /** Имя последнего crash-файла, который уже показан пользователю. */
-    /** VIN автомобиля: сохранённый или запасной из ScanMyOpel. */
+    /** VIN автомобиля, сохранённый сканером или введённый вручную; пусто — ещё не задан. */
     public static String vin(Context context) {
         String stored = prefs(context).getString(KEY_VIN, "");
-        if (stored != null && !stored.isEmpty()) {
-            return stored;
-        }
-        return REFERENCE_VIN;
+        return stored == null ? "" : stored;
     }
 
-    /** Источник VIN: obd, kwp, manual или reference. */
+    /** Источник VIN: obd, kwp или manual; пусто — VIN ещё не сохранён. */
     public static String vinSource(Context context) {
         String stored = prefs(context).getString(KEY_VIN_SOURCE, "");
-        if (stored != null && !stored.isEmpty()) {
-            return stored;
-        }
-        return REFERENCE_VIN.isEmpty() ? "" : VIN_SOURCE_REFERENCE;
+        return stored == null ? "" : stored;
     }
 
     /** Время последнего сохранения VIN, миллисекунды; 0 — не сохраняли. */
@@ -259,7 +245,7 @@ public final class Settings {
                 .putString(KEY_VIN_SOURCE, origin)
                 .putLong(KEY_VIN_AT, System.currentTimeMillis());
         // Подтверждённый сканером VIN больше не перезаписываем автоматом;
-        // после ручного/запасного значения первое подключение снова попробует 09 02.
+        // после ручного значения первое подключение снова попробует 09 02.
         boolean confirmed = VIN_SOURCE_OBD.equals(origin) || VIN_SOURCE_KWP.equals(origin);
         editor.putBoolean(KEY_VIN_AUTO_TRIED, confirmed);
         editor.apply();

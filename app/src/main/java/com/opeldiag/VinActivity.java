@@ -101,8 +101,7 @@ public class VinActivity extends BaseActivity {
         TextView note = Ui.text(this,
                 "VIN запрашивается автоматически один раз при первом успешном подключении к машине: "
                         + "стандартный OBD-запрос 09 02, Opel KWP2000 для него не нужен. "
-                        + "На этом блоке EDC15M запрос 09 02 пока отвечает NO DATA, поэтому здесь "
-                        + "показано значение из ScanMyOpel — оно помечено как неподтверждённое. "
+                        + "Если блок отвечает NO DATA, поле остаётся пустым — VIN можно ввести вручную. "
                         + "Когда заработает Opel KWP2000, VIN снимут запросом 1A 90 при пробе связи.",
                 11.5f, Ui.MUTED);
         note.setLineSpacing(Ui.dp(this, 2), 1f);
@@ -121,8 +120,14 @@ public class VinActivity extends BaseActivity {
         String source = Settings.vinSource(this);
         long updatedAt = Settings.vinUpdatedAt(this);
         boolean valid = Obd.isValidVin(vin);
-        vinView.setText(vin == null || vin.isEmpty() ? "—" : vin);
+        vinView.setText(vin == null || vin.isEmpty() ? "не определён" : vin);
         vinView.setTextColor(valid ? Ui.TEXT : Ui.MUTED);
+        if (vin == null || vin.isEmpty()) {
+            sourceView.setText("Сканер VIN ещё не читал. Подключись к машине и нажми "
+                    + "«Прочитать с блока» или введи VIN вручную.");
+            sourceView.setTextColor(Ui.MUTED);
+            return;
+        }
 
         String date = updatedAt > 0
                 ? new SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.US).format(new Date(updatedAt))
@@ -139,9 +144,6 @@ public class VinActivity extends BaseActivity {
             sourceView.setText("Введён вручную"
                     + (date.isEmpty() ? "" : " · " + date));
             sourceView.setTextColor(Ui.ACCENT);
-        } else if (Settings.VIN_SOURCE_REFERENCE.equals(source)) {
-            sourceView.setText("Из ScanMyOpel · сканером ещё не подтверждён");
-            sourceView.setTextColor(Ui.WARN);
         } else {
             sourceView.setText("Источник неизвестен");
             sourceView.setTextColor(Ui.MUTED);
@@ -151,6 +153,7 @@ public class VinActivity extends BaseActivity {
     private void copyVin() {
         String vin = Settings.vin(this);
         if (vin == null || vin.isEmpty()) {
+            Toast.makeText(this, "VIN ещё не задан", Toast.LENGTH_SHORT).show();
             return;
         }
         ClipboardManager manager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
