@@ -158,7 +158,7 @@ public class ObdLink {
         send("ATAT1");
     }
 
-    /** Автоопределение протокола один раз, затем протокол закрепляется. */
+    /** Подготовка адаптера и проверка запомненного протокола (или автоопределение). */
     public boolean prepareObd() throws IOException {
         return prepareObd(true);
     }
@@ -175,6 +175,20 @@ public class ObdLink {
         return ensureProtocol(verbose, true);
     }
 
+    private void configureAdapter(boolean verbose, String protocol) throws IOException {
+        String[] commands = protocol == null
+                ? new String[]{"ATD", "ATE0", "ATST FF", "ATAT1", "ATSP0"}
+                : new String[]{"ATD", "ATE0", "ATST FF", "ATAT1", "ATSP" + protocol};
+        for (String command : commands) {
+            if (verbose) {
+                send(command);
+            } else {
+                sendQuiet(command);
+            }
+        }
+        pause(200);
+    }
+
     private boolean ensureProtocol(boolean verbose, boolean autoVin) throws IOException {
         connect();
         elm.setTimeout(OBD_TIMEOUT_MS);
@@ -185,15 +199,32 @@ public class ObdLink {
             }
             return true;
         }
-        LinkStatus.connecting("определяю протокол (0100)");
-        String answer;
-        if (verbose) {
-            send("ATSP0");
-        } else {
-            sendQuiet("ATSP0");
+        String pinned = Settings.obdProtocol(context);
+        if (!pinned.isEmpty()) {
+            LinkStatus.connecting("протокол " + pinned + " (0100)");
+            configureAdapter(verbose, pinned);
+            String answer = verbose ? send("0100") : sendQuiet("0100");
+            if (answer.contains("41 00")) {
+                protocolReady = true;
+                LinkStatus.connected("протокол " + pinned + " подтверждён");
+                AppLog.i("obd", "протокол из памяти: " + pinned);
+                if (verbose) {
+                    log("протокол " + pinned + " подтверждён без автопоиска");
+                }
+                if (autoVin) {
+                    autoReadVinIfNeeded();
+                }
+                return true;
+            }
+            if (verbose) {
+                log("протокол " + pinned + " не ответил — автоопределение");
+            }
+            AppLog.w("obd", "протокол " + pinned + " не ответил: "
+                    + (answer.isEmpty() ? "(пусто)" : answer));
         }
-        pause(400);
-        answer = verbose ? send("0100") : sendQuiet("0100");
+        LinkStatus.connecting("определяю протокол (0100)");
+        configureAdapter(verbose, null);
+        String answer = verbose ? send("0100") : sendQuiet("0100");
         if (!answer.contains("41 00")) {
             if (verbose) {
                 log("автопоиск не дал ответа на 0100");
@@ -203,17 +234,20 @@ public class ObdLink {
             return false;
         }
         String chosen = verbose ? send("ATDPN") : sendQuiet("ATDPN");
-        if (chosen.trim().matches("A?3")) {
+        String option = Settings.normalizeObdProtocol(chosen);
+        if (!option.isEmpty()) {
+            Settings.saveObdProtocol(context, option);
             if (verbose) {
-                send("ATSP3");
-                log("протокол закреплён: ISO 9141-2");
+                send("ATSP" + option);
+                log("протокол закреплён: " + option);
             } else {
-                sendQuiet("ATSP3");
+                sendQuiet("ATSP" + option);
             }
         }
         protocolReady = true;
-        LinkStatus.connected("протокол " + chosen.trim() + " определён");
-        AppLog.i("obd", "протокол: " + chosen.trim());
+        String label = option.isEmpty() ? chosen.trim() : option;
+        LinkStatus.connected("протокол " + label + " определён");
+        AppLog.i("obd", "протокол: " + label);
         if (autoVin) {
             autoReadVinIfNeeded();
         }

@@ -65,7 +65,7 @@ public class MainActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setTitle("OpelDiag 0.23 · Omega B 2.2 DTI");
+        setTitle("OpelDiag 0.24 · Omega B 2.2 DTI");
         setContentView(buildLayout());
         updateStatus();
         setupCrashBanner();
@@ -434,20 +434,43 @@ public class MainActivity extends BaseActivity {
     }
 
     private boolean probeGenericObd(ObdLink current) throws IOException {
+        String pinned = Settings.obdProtocol(this);
+        if (!pinned.isEmpty()) {
+            log("--- OBD-II: протокол " + pinned + " + 0100 ---");
+            current.send("ATSP" + pinned);
+            String answer = current.send("0100");
+            if (answer.contains("41")) {
+                log("*** шина отвечает на стандартный OBD-запрос (протокол " + pinned + ") ***");
+                return true;
+            }
+            log("протокол " + pinned + " не ответил — автоопределение");
+        }
         log("--- OBD-II: автоопределение + 0100 ---");
         current.send("ATSP0");
         String answer = current.send("0100");
         if (answer.contains("41")) {
             log("*** шина отвечает на стандартный OBD-запрос ***");
+            saveDetectedProtocol(current);
             return true;
         }
         current.pause(500);
         answer = current.send("0100");
         if (answer.contains("41")) {
             log("*** шина отвечает на стандартный OBD-запрос ***");
+            saveDetectedProtocol(current);
             return true;
         }
         return false;
+    }
+
+    private void saveDetectedProtocol(ObdLink current) throws IOException {
+        String raw = current.send("ATDPN");
+        String option = Settings.normalizeObdProtocol(raw);
+        if (!option.isEmpty()) {
+            Settings.saveObdProtocol(this, option);
+            log("протокол: " + option);
+            AppLog.i("obd", "протокол из пробы: " + option);
+        }
     }
 
     private boolean attempt(ObdLink current, String title, String... commands) throws IOException {

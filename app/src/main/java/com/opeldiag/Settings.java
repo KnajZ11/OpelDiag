@@ -33,6 +33,7 @@ public final class Settings {
     private static final String KEY_ODO_LAST = "odo_last_km";
     private static final String KEY_DEVICE_ADDRESS = "device_address";
     private static final String KEY_DEVICE_NAME = "device_name";
+    private static final String KEY_OBD_PROTOCOL = "obd_protocol";
     private static final String KEY_CRASH_SEEN = "diag_crash_seen";
     private static final String KEY_VIN = "vin_value";
     private static final String KEY_VIN_SOURCE = "vin_source";
@@ -212,6 +213,36 @@ public final class Settings {
     public static String deviceName(Context context) {
         String name = prefs(context).getString(KEY_DEVICE_NAME, null);
         return name == null || name.isEmpty() ? "адаптер" : name;
+    }
+
+    /**
+     * Номер протокола ELM327 для ATSP (0..9, A..C). По умолчанию 3 —
+     * ISO 9141-2 (5 baud), родной протокол этой Omega B; если не ответит,
+     * подключение само откатится на автоопределение ATSP0.
+     */
+    public static final String DEFAULT_OBD_PROTOCOL = "3";
+
+    public static String normalizeObdProtocol(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String text = raw.trim().toUpperCase(Locale.US);
+        if (text.startsWith("A") && text.length() > 1) {
+            text = text.substring(1).trim();
+        }
+        return text.matches("[0-9A-C]") ? text : "";
+    }
+
+    public static String obdProtocol(Context context) {
+        String stored = normalizeObdProtocol(prefs(context).getString(KEY_OBD_PROTOCOL, ""));
+        return stored.isEmpty() ? DEFAULT_OBD_PROTOCOL : stored;
+    }
+
+    public static void saveObdProtocol(Context context, String raw) {
+        String option = normalizeObdProtocol(raw);
+        if (!option.isEmpty()) {
+            prefs(context).edit().putString(KEY_OBD_PROTOCOL, option).apply();
+        }
     }
 
     /** VIN автомобиля, сохранённый сканером или введённый вручную; пусто — ещё не задан. */
