@@ -8,9 +8,12 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.Locale;
+
 /**
  * Диагностика: состояние связи, последняя ошибка и журнал работы.
- * Здесь же кнопка «Отправить отчёт» — файл уходит в Telegram или почту.
+ * Кнопки закреплены сверху, весь текст прокручивается одним ScrollView,
+ * чтобы длинный стек ошибки не прятал кнопки и не ломал экран.
  */
 public class DiagnosticsActivity extends BaseActivity {
 
@@ -28,7 +31,40 @@ public class DiagnosticsActivity extends BaseActivity {
     }
 
     private LinearLayout buildLayout() {
-        LinearLayout root = Ui.screen(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Ui.BG);
+
+        int side = Ui.dp(this, 12);
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.VERTICAL);
+        top.setBackgroundColor(Ui.BG);
+        top.setPadding(side, Ui.dp(this, 8), side, Ui.dp(this, 6));
+
+        Button share = Ui.primaryButton(this, "Отправить отчёт",
+                v -> ReportShare.share(this));
+        top.addView(share, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, Ui.dp(this, 4), 0, 0);
+        actions.addView(Ui.smallButton(this, "Обновить", v -> refresh()),
+                Ui.smallParams(this));
+        actions.addView(Ui.smallButton(this, "Очистить", v -> confirmClear()),
+                Ui.smallParams(this));
+        top.addView(actions, Ui.matchWrap());
+        root.addView(top, Ui.matchWrap());
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(Ui.BG);
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setScrollbarFadingEnabled(false);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(side, Ui.dp(this, 6), side, Ui.dp(this, 20));
 
         LinearLayout stateCard = new LinearLayout(this);
         stateCard.setOrientation(LinearLayout.VERTICAL);
@@ -44,22 +80,7 @@ public class DiagnosticsActivity extends BaseActivity {
         detailView.setLineSpacing(Ui.dp(this, 3), 1f);
         detailView.setPadding(0, Ui.dp(this, 5), 0, 0);
         stateCard.addView(detailView, Ui.matchWrap());
-        root.addView(stateCard, Ui.matchWrap());
-
-        Button share = Ui.primaryButton(this, "Отправить отчёт",
-                v -> ReportShare.share(this));
-        LinearLayout.LayoutParams shareParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48));
-        shareParams.topMargin = Ui.dp(this, 10);
-        root.addView(share, shareParams);
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.addView(Ui.smallButton(this, "Обновить", v -> refresh()),
-                Ui.smallParams(this));
-        actions.addView(Ui.smallButton(this, "Очистить", v -> confirmClear()),
-                Ui.smallParams(this));
-        root.addView(actions, Ui.matchWrap());
+        content.addView(stateCard, Ui.matchWrap());
 
         TextView note = Ui.text(this,
                 "Журнал пишется сам: запуск, подключение, ошибки и сбои. "
@@ -69,18 +90,23 @@ public class DiagnosticsActivity extends BaseActivity {
                         + "База кодов DTC: obdex (CC0-1.0) и свои русские расшифровки.",
                 11.5f, Ui.MUTED);
         note.setLineSpacing(Ui.dp(this, 2), 1f);
-        note.setPadding(Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8));
-        root.addView(note, Ui.matchWrap());
+        note.setPadding(Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10));
+        content.addView(note, Ui.matchWrap());
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackground(Ui.card(this, 14, Ui.PANEL, Ui.STROKE));
+        LinearLayout logCard = new LinearLayout(this);
+        logCard.setOrientation(LinearLayout.VERTICAL);
+        logCard.setBackground(Ui.card(this, 14, Ui.PANEL, Ui.STROKE));
         logView = Ui.text(this, "", 10.5f, Ui.TEXT);
         logView.setTypeface(Ui.mono(this));
         logView.setTextIsSelectable(true);
         logView.setLineSpacing(Ui.dp(this, 2), 1f);
         logView.setPadding(Ui.dp(this, 10), Ui.dp(this, 8),
                 Ui.dp(this, 10), Ui.dp(this, 8));
-        scroll.addView(logView, Ui.matchWrap());
+        logCard.addView(logView, Ui.matchWrap());
+        content.addView(logCard, Ui.matchWrap());
+
+        scroll.addView(content, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return root;
@@ -102,14 +128,39 @@ public class DiagnosticsActivity extends BaseActivity {
 
         String address = Settings.deviceAddress(this);
         String lastError = AppLog.lastError();
+        String errorLine = firstLine(lastError);
         detailView.setText(state.fullDetail()
                 + "\nАдаптер: " + Settings.deviceName(this) + " · "
                 + (address == null ? "не выбран" : address)
                 + "\nРежим: " + (Settings.demo(this) ? "демо" : "обычный")
                 + "\nВерсия: " + AppLog.version(this)
                 + "\nПоследняя ошибка: "
-                + (lastError.isEmpty() ? "нет" : lastError));
+                + (errorLine.isEmpty() ? "нет" : errorLine)
+                + connectionHint(lastError, errorLine));
         logView.setText(AppLog.tail(this, 250));
+    }
+
+    private static String firstLine(String text) {
+        if (text == null) {
+            return "";
+        }
+        int end = text.indexOf('\n');
+        return (end < 0 ? text : text.substring(0, end)).trim();
+    }
+
+    private static String connectionHint(String fullError, String errorLine) {
+        if (errorLine.isEmpty()) {
+            return "";
+        }
+        String lower = errorLine.toLowerCase(Locale.US);
+        boolean socketProblem = lower.contains("сокет") || lower.contains("socket")
+                || fullError.toLowerCase(Locale.US).contains("bluetoothsocket");
+        if (socketProblem) {
+            return "\nСовет: проверь, что адаптер вставлен в разъём, включён и не подключён "
+                    + "к другому телефону, затем повтори пробу связи.";
+        }
+        return fullError.indexOf('\n') >= 0
+                ? "\nПолный стек — в журнале ниже и в отчёте." : "";
     }
 
     private void confirmClear() {

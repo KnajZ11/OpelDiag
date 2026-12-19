@@ -129,6 +129,11 @@ public class ObdLink {
             AppLog.e("obd", "нет разрешения Bluetooth", e);
             throw new IOException("нет разрешения Bluetooth");
         } catch (IOException e) {
+            if (closed) {
+                // Экран уже закрыт: обрыв connect — это отмена, а не ошибка адаптера.
+                AppLog.i("obd", "connect прерван: экран закрыт");
+                throw e;
+            }
             LinkStatus.error("сокет не открылся: " + e.getMessage());
             AppLog.e("obd", "сокет не открылся", e);
             throw e;

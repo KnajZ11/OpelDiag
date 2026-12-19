@@ -37,10 +37,23 @@ public class Elm327Client {
      */
     @SuppressLint("MissingPermission")
     public void connect(BluetoothDevice device) throws IOException {
-        socket = device.createRfcommSocketToServiceRecord(SPP_UUID);
-        socket.connect();
-        input = socket.getInputStream();
-        output = socket.getOutputStream();
+        BluetoothSocket candidate = device.createRfcommSocketToServiceRecord(SPP_UUID);
+        try {
+            candidate.connect();
+        } catch (IOException e) {
+            try {
+                candidate.close();
+            } catch (IOException closeError) {
+                android.util.Log.w("Elm327Client",
+                        "не удалось закрыть сокет после ошибки: " + closeError.getMessage());
+            }
+            throw e;
+        }
+        InputStream in = candidate.getInputStream();
+        OutputStream out = candidate.getOutputStream();
+        socket = candidate;
+        input = in;
+        output = out;
     }
 
     public boolean isConnected() {
