@@ -7,8 +7,8 @@ android {
 
     defaultConfig {
         applicationId = "com.opeldiag"
-        versionCode = 24
-        versionName = "0.24"
+        versionCode = 28
+        versionName = "0.28"
     }
 }
 

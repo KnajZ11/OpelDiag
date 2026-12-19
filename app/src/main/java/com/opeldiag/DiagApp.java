@@ -1,12 +1,17 @@
 package com.opeldiag;
 
+import android.app.Activity;
 import android.app.Application;
+import android.os.Bundle;
 
 /**
- * Стартовая точка приложения: включает собственный журнал и перехватывает
- * необработанные ошибки, чтобы после сбоя остался отчёт со стеком.
+ * Стартовая точка приложения: включает собственный журнал, перехватывает
+ * необработанные ошибки и закрывает общее Bluetooth-соединение, когда
+ * приложение уходит в фон.
  */
 public class DiagApp extends Application {
+
+    private int startedActivities;
 
     @Override
     public void onCreate() {
@@ -24,6 +29,43 @@ public class DiagApp extends Application {
             }
             if (previous != null) {
                 previous.uncaughtException(thread, error);
+            }
+        });
+        registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
+            @Override
+            public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
+            }
+
+            @Override
+            public void onActivityStarted(Activity activity) {
+                startedActivities++;
+            }
+
+            @Override
+            public void onActivityResumed(Activity activity) {
+            }
+
+            @Override
+            public void onActivityPaused(Activity activity) {
+            }
+
+            @Override
+            public void onActivityStopped(Activity activity) {
+                if (startedActivities > 0) {
+                    startedActivities--;
+                }
+                if (startedActivities == 0) {
+                    // Приложение ушло в фон: не держим Bluetooth-сокет.
+                    ObdLink.closeShared();
+                }
+            }
+
+            @Override
+            public void onActivitySaveInstanceState(Activity activity, Bundle outState) {
+            }
+
+            @Override
+            public void onActivityDestroyed(Activity activity) {
             }
         });
         AppLog.i("app", "перехват сбоев включён");

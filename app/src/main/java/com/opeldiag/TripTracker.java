@@ -21,6 +21,7 @@ public final class TripTracker {
 
     private final Object lock = new Object();
     private boolean recording;
+    private boolean liveFrozen;
     private Snapshot lastSnapshot;
 
     private long lastMs;
@@ -78,6 +79,7 @@ public final class TripTracker {
     public boolean stop(Context context) {
         synchronized (lock) {
             recording = false;
+            liveFrozen = true;
             return finalizeLocked(context, lastMs);
         }
     }
@@ -98,19 +100,30 @@ public final class TripTracker {
         }
     }
 
-    /** Снимок с любого экрана; при записи продолжает поездку и ловит остановки. */
+    /** Снимок с любого экрана; показатели считаются и без записи поездки. */
     public void onSnapshot(Context context, Snapshot snapshot) {
         if (snapshot == null) {
             return;
         }
         synchronized (lock) {
             lastSnapshot = snapshot;
-            if (!recording) {
+            Double fuelValue = snapshot.get(Sensor.FUEL);
+            if (fuelValue != null) {
+                instantFuelLph = fuelValue;
+            }
+            Double speedValue = snapshot.get(Sensor.SPEED);
+            if (speedValue != null) {
+                lastSpeed = speedValue;
+                haveSpeed = true;
+            }
+            if (!recording && liveFrozen) {
                 return;
             }
             long now = snapshot.timeMs;
             if (lastMs > 0 && now > lastMs && now - lastMs > GAP_MS) {
-                finalizeLocked(context, lastMs);
+                if (recording) {
+                    finalizeLocked(context, lastMs);
+                }
                 resetTripLocked();
             }
             onCycleLocked(snapshot);
@@ -126,6 +139,7 @@ public final class TripTracker {
         instantFuelLph = 0;
         haveSpeed = false;
         drivingMs = 0;
+        liveFrozen = false;
     }
 
     private void resetAccelLocked() {
@@ -170,11 +184,13 @@ public final class TripTracker {
             }
         }
         lastMs = now;
-        if (speedValue == null) {
+        if (speedValue != null) {
+            lastSpeed = speed;
+            haveSpeed = true;
+        }
+        if (!recording || speedValue == null) {
             return;
         }
-        lastSpeed = speed;
-        haveSpeed = true;
 
         if (speed <= 1.0) {
             if (running) {

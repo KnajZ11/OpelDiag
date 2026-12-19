@@ -138,7 +138,7 @@ public class DashboardActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        link = new ObdLink(this, null);
+        link = ObdLink.shared(this);
         link.startPolling(new ObdLink.PollListener() {
             @Override
             public void onValue(Sensor sensor, double value, long timeMs) {
@@ -188,7 +188,7 @@ public class DashboardActivity extends BaseActivity {
     protected void onPause() {
         super.onPause();
         if (link != null) {
-            link.close();
+            link.stopPolling();
             link = null;
         }
     }

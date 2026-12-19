@@ -178,7 +178,7 @@ public class GraphActivity extends BaseActivity {
         resetSeries();
         updateButtonText();
         valuesReceived = 0;
-        link = new ObdLink(this, null);
+        link = ObdLink.shared(this);
         link.startPolling(listener());
         ui.removeCallbacks(noDataCheck);
         ui.postDelayed(noDataCheck, 12000L);
@@ -267,7 +267,7 @@ public class GraphActivity extends BaseActivity {
         super.onPause();
         ui.removeCallbacks(noDataCheck);
         if (link != null) {
-            link.close();
+            link.stopPolling();
             link = null;
         }
     }

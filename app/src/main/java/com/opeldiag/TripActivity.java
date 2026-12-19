@@ -378,7 +378,7 @@ public class TripActivity extends BaseActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         ui.removeCallbacks(reconnectTask);
         if (link != null) {
-            link.close();
+            link.stopPolling();
             link = null;
         }
         startLink();
@@ -503,7 +503,7 @@ public class TripActivity extends BaseActivity {
             return;
         }
         final int generation = ++linkGeneration;
-        link = new ObdLink(this, null);
+        link = ObdLink.shared(this);
         link.startPolling(new ObdLink.PollListener() {
             @Override
             public void onValue(Sensor sensor, double value, long timeMs) {
@@ -541,11 +541,7 @@ public class TripActivity extends BaseActivity {
                     status.setText("ошибка: " + message
                             + (recording ? " • переподключение…" : ""));
                     if (recording) {
-                        ObdLink failed = link;
                         link = null;
-                        if (failed != null) {
-                            failed.close();
-                        }
                         ui.removeCallbacks(reconnectTask);
                         ui.postDelayed(reconnectTask, RECONNECT_DELAY_MS);
                     }
@@ -686,7 +682,7 @@ public class TripActivity extends BaseActivity {
             Settings.saveOdoLast(this, odo);
         }
         if (link != null) {
-            link.close();
+            link.stopPolling();
             link = null;
         }
     }

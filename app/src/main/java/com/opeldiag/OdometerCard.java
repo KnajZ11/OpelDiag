@@ -169,7 +169,7 @@ public class OdometerCard extends LinearLayout {
         }
         scanning = true;
         scanner.setText("Спрашиваю сканер: PID 31 и PID 21…");
-        final ObdLink link = new ObdLink(context, null);
+        final ObdLink link = ObdLink.shared(context);
         link.execute(() -> {
             Double since = null;
             Double mil = null;
@@ -198,7 +198,6 @@ public class OdometerCard extends LinearLayout {
                     Settings.saveOdoLast(getContext(), finalSince);
                     refresh();
                 }
-                link.close();
             });
         });
     }

@@ -17,6 +17,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -131,6 +132,9 @@ public abstract class BaseActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // Пока приложение на экране, не даём экрану погаснуть: идёт опрос
+        // адаптера или запись, и сон телефона обрывает Bluetooth-сессию.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (statusView != null) {
             statusView.start();
         }
@@ -139,6 +143,7 @@ public abstract class BaseActivity extends Activity {
 
     @Override
     protected void onPause() {
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (statusView != null) {
             statusView.stop();
         }

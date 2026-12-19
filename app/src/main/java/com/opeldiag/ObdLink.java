@@ -45,10 +45,11 @@ public class ObdLink {
     private static final int PAUSE_AFTER_RESET_MS = 600;
     private static final int STEP_TIMEOUT_MS = 8000;
     private static final int OBD_TIMEOUT_MS = 15000;
+    private static final int QUICK_CHECK_MS = 2500;
     private static final int DEMO_PERIOD_MS = 350;
 
     private final Context context;
-    private final LogSink sink;
+    private volatile LogSink sink;
     private final Set<Integer> warnedPids = new HashSet<>();
     private final Elm327Client elm = new Elm327Client();
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -60,6 +61,93 @@ public class ObdLink {
     private volatile PollListener pollListener;
     private Snapshot lastSnapshot = new Snapshot(0);
     private int pollTick;
+
+    /**
+     * Адаптер ELM327 помнит выбранный протокол и настройки, пока запитан.
+     * После первого успешного подключения новые экраны не гоняют автопоиск
+     * заново: проверяют 0100 и сразу начинают опрос.
+     */
+    private static volatile String readyAddress = "";
+    private static volatile String readyProtocol = "";
+
+    private static boolean isAdapterReady(String address) {
+        return address != null && !address.isEmpty()
+                && address.equals(readyAddress) && !readyProtocol.isEmpty();
+    }
+
+    private static void markAdapterReady(String address, String protocol) {
+        readyAddress = address == null ? "" : address;
+        readyProtocol = protocol == null ? "" : protocol;
+    }
+
+    private static void clearAdapterReady() {
+        readyAddress = "";
+        readyProtocol = "";
+    }
+
+    /** Запомнить, что адаптер уже настроен на текущий протокол (после пробы связи). */
+    public void markAdapterConfigured() {
+        protocolReady = true;
+        markAdapterReady(Settings.deviceAddress(context), Settings.obdProtocol(context));
+    }
+
+    private static ObdLink sharedInstance;
+
+    /**
+     * Одно соединение на всё приложение, пока оно на переднем плане: переход
+     * между «Показателями», «Панелью», «Графиками» и «Поездкой» не закрывает
+     * сокет и не запускает подключение заново. Закрывается в фоне через
+     * {@link #closeShared()} из DiagApp.
+     */
+    public static synchronized ObdLink shared(Context context) {
+        if (sharedInstance == null || sharedInstance.closed) {
+            sharedInstance = new ObdLink(context, null);
+        }
+        return sharedInstance;
+    }
+
+    public static synchronized void closeShared() {
+        ObdLink old = sharedInstance;
+        sharedInstance = null;
+        if (old != null) {
+            old.close();
+        }
+    }
+
+    public void setSink(LogSink newSink) {
+        this.sink = newSink != null ? newSink : message -> { };
+    }
+
+    public boolean isProtocolReady() {
+        return protocolReady && !closed;
+    }
+
+    /**
+     * Фоновое подключение при открытии главного экрана: пока владелец выбирает
+     * раздел, адаптер уже подключается и определяет протокол. Работает в том же
+     * общем рабочем потоке, поэтому следующий экран просто продолжит опрос.
+     */
+    public void warmUp() {
+        if (closed) {
+            return;
+        }
+        execute(() -> {
+            if (closed || polling || protocolReady) {
+                return;
+            }
+            try {
+                if (ensureProtocol(false, true)) {
+                    log("адаптер готов, протокол " + Settings.obdProtocol(context));
+                } else {
+                    log("адаптер не ответил на 0100");
+                }
+            } catch (IOException e) {
+                AppLog.w("obd", "прогрев: " + e.getMessage());
+            } catch (RuntimeException e) {
+                AppLog.w("obd", "прогрев, сбой: " + e.getMessage());
+            }
+        });
+    }
 
     public ObdLink(Context context, LogSink sink) {
         this.context = context.getApplicationContext();
@@ -150,6 +238,7 @@ public class ObdLink {
 
     public void resetAdapter() throws IOException {
         protocolReady = false;
+        clearAdapterReady();
         LinkStatus.connecting("сброс адаптера");
         send("ATZ");
         pause(PAUSE_AFTER_RESET_MS);
@@ -199,6 +288,65 @@ public class ObdLink {
             }
             return true;
         }
+        String address = Settings.deviceAddress(context);
+
+        // 1. Не трогаем настройки ELM: если адаптер ещё помнит протокол с
+        // прошлого подключения, 0100 ответит почти сразу. Короткий таймаут,
+        // чтобы не ждать автопоиск, если адаптер всё же сброшен питанием.
+        LinkStatus.connecting("проверяю адаптер (0100)");
+        elm.setTimeout(QUICK_CHECK_MS);
+        String quick = "";
+        boolean timedOut = false;
+        try {
+            quick = verbose ? send("0100") : sendQuiet("0100");
+        } catch (IOException e) {
+            timedOut = true;
+            AppLog.w("obd", "быстрая проверка 0100: " + e.getMessage());
+        } finally {
+            elm.setTimeout(OBD_TIMEOUT_MS);
+        }
+        if (quick.contains("41 00")) {
+            if (verbose) {
+                send("ATE0");
+                send("ATST FF");
+                send("ATAT1");
+            } else {
+                sendQuiet("ATE0");
+                sendQuiet("ATST FF");
+                sendQuiet("ATAT1");
+            }
+            String chosen = verbose ? send("ATDPN") : sendQuiet("ATDPN");
+            String option = Settings.normalizeObdProtocol(chosen);
+            if (option.isEmpty()) {
+                option = Settings.obdProtocol(context);
+            } else {
+                Settings.saveObdProtocol(context, option);
+            }
+            markAdapterReady(address, option);
+            protocolReady = true;
+            LinkStatus.connected("протокол " + option + " готов");
+            AppLog.i("obd", "быстро: 0100 ответил сразу, протокол " + option);
+            if (verbose) {
+                log("адаптер ответил сразу (протокол " + option + ")");
+            }
+            if (autoVin) {
+                autoReadVinIfNeeded();
+            }
+            return true;
+        }
+        AppLog.i("obd", "быстрая проверка 0100 не прошла: "
+                + (quick.isEmpty() ? "(пусто)" : quick));
+        if (timedOut || quick.isEmpty() || quick.contains("SEARCHING")) {
+            // Недочитанный автопоиск мог остаться в буфере — открываем сокет заново.
+            elm.setTimeout(OBD_TIMEOUT_MS);
+            elm.close();
+            connect();
+            elm.setTimeout(OBD_TIMEOUT_MS);
+        }
+        clearAdapterReady();
+
+        // 2. Пробуем сохранённый протокол один раз; если ECU спит, повтор
+        // только тратит время — быстрее сразу перейти к автоопределению.
         String pinned = Settings.obdProtocol(context);
         if (!pinned.isEmpty()) {
             LinkStatus.connecting("протокол " + pinned + " (0100)");
@@ -206,6 +354,7 @@ public class ObdLink {
             String answer = verbose ? send("0100") : sendQuiet("0100");
             if (answer.contains("41 00")) {
                 protocolReady = true;
+                markAdapterReady(address, pinned);
                 LinkStatus.connected("протокол " + pinned + " подтверждён");
                 AppLog.i("obd", "протокол из памяти: " + pinned);
                 if (verbose) {
@@ -222,6 +371,9 @@ public class ObdLink {
             AppLog.w("obd", "протокол " + pinned + " не ответил: "
                     + (answer.isEmpty() ? "(пусто)" : answer));
         }
+
+        // 3. Автоопределение ELM. Найденный протокол не переключаем через
+        // ATSP: ELM уже работает на нём и запоминает его до следующего сброса.
         LinkStatus.connecting("определяю протокол (0100)");
         configureAdapter(verbose, null);
         String answer = verbose ? send("0100") : sendQuiet("0100");
@@ -237,11 +389,9 @@ public class ObdLink {
         String option = Settings.normalizeObdProtocol(chosen);
         if (!option.isEmpty()) {
             Settings.saveObdProtocol(context, option);
+            markAdapterReady(address, option);
             if (verbose) {
-                send("ATSP" + option);
-                log("протокол закреплён: " + option);
-            } else {
-                sendQuiet("ATSP" + option);
+                log("протокол определён: " + option);
             }
         }
         protocolReady = true;
@@ -291,6 +441,7 @@ public class ObdLink {
     public String send(String command) throws IOException {
         try {
             String answer = elm.sendCommand(command);
+            LinkStatus.touch();
             log("  " + command + " → " + (answer.isEmpty() ? "(пусто)" : answer));
             return answer;
         } finally {
@@ -300,7 +451,9 @@ public class ObdLink {
 
     public String sendQuiet(String command) throws IOException {
         try {
-            return elm.sendCommand(command);
+            String answer = elm.sendCommand(command);
+            LinkStatus.touch();
+            return answer;
         } finally {
             // K-линии нужна пауза между кадрами: без неё ECU иногда отвечает NO DATA.
             pause(PAUSE_STEP_MS);
@@ -550,6 +703,10 @@ public class ObdLink {
         PollListener listener = pollListener;
         polling = false;
         pollListener = null;
+        // Сессия оборвалась: закрываем сокет и сбрасываем готовность, чтобы
+        // следующий экран подключился заново, а не читал из мёртвого сокета.
+        protocolReady = false;
+        elm.close();
         LinkStatus.error(message);
         AppLog.e("obd", message);
         if (listener != null) {

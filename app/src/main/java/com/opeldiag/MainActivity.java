@@ -65,7 +65,7 @@ public class MainActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setTitle("OpelDiag 0.24 · Omega B 2.2 DTI");
+        setTitle("OpelDiag 0.28 · Omega B 2.2 DTI");
         setContentView(buildLayout());
         updateStatus();
         setupCrashBanner();
@@ -390,6 +390,14 @@ public class MainActivity extends BaseActivity {
         clearRecent();
         current.execute(() -> {
             try {
+                if (current.isProtocolReady()) {
+                    log("адаптер уже подключён, протокол " + Settings.obdProtocol(this));
+                    String answer = current.send("0100");
+                    log(answer.contains("41")
+                            ? "*** шина отвечает на стандартный OBD-запрос ***"
+                            : "0100 не ответил");
+                    return;
+                }
                 current.connect();
                 current.setTimeout(PROBE_TIMEOUT_MS);
                 current.resetAdapter();
@@ -439,8 +447,14 @@ public class MainActivity extends BaseActivity {
             log("--- OBD-II: протокол " + pinned + " + 0100 ---");
             current.send("ATSP" + pinned);
             String answer = current.send("0100");
+            if (!answer.contains("41")) {
+                log("протокол " + pinned + " не ответил — повтор");
+                current.pause(500);
+                answer = current.send("0100");
+            }
             if (answer.contains("41")) {
                 log("*** шина отвечает на стандартный OBD-запрос (протокол " + pinned + ") ***");
+                current.markAdapterConfigured();
                 return true;
             }
             log("протокол " + pinned + " не ответил — автоопределение");
@@ -470,6 +484,7 @@ public class MainActivity extends BaseActivity {
             Settings.saveObdProtocol(this, option);
             log("протокол: " + option);
             AppLog.i("obd", "протокол из пробы: " + option);
+            current.markAdapterConfigured();
         }
     }
 
@@ -752,11 +767,13 @@ public class MainActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         resumed = true;
-        if (link == null) {
-            link = new ObdLink(this, this::log);
-        }
+        link = ObdLink.shared(this);
+        link.setSink(this::log);
         AppLog.i("main", "главный экран открыт");
         updateStatus();
+        if (!Settings.demo(this) && Settings.deviceAddress(this) != null) {
+            link.warmUp();
+        }
     }
 
     @Override
@@ -782,7 +799,7 @@ public class MainActivity extends BaseActivity {
             setRecordingUi(false);
         }
         if (link != null) {
-            link.close();
+            link.setSink(null);
             link = null;
         }
     }

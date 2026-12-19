@@ -228,7 +228,7 @@ public class VinActivity extends BaseActivity {
         readButton.setAlpha(0.6f);
         statusView.setTextColor(Ui.MUTED);
         statusView.setText("Подключаюсь к адаптеру…");
-        final ObdLink current = new ObdLink(this, null);
+        final ObdLink current = ObdLink.shared(this);
         link = current;
         current.execute(() -> {
             String message;
@@ -263,7 +263,6 @@ public class VinActivity extends BaseActivity {
             ui.post(() -> {
                 if (link == current) {
                     link = null;
-                    current.close();
                 }
                 reading = false;
                 if (readButton != null) {
@@ -290,10 +289,6 @@ public class VinActivity extends BaseActivity {
     @Override
     protected void onPause() {
         super.onPause();
-        ObdLink current = link;
         link = null;
-        if (current != null) {
-            current.close();
-        }
     }
 }
