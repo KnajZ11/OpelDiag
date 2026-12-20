@@ -32,6 +32,10 @@ public final class TripTracker {
     private double instantFuelLph;
     private boolean haveSpeed;
     private long drivingMs;
+    private double cityDistanceKm;
+    private double cityFuelL;
+    private double highwayDistanceKm;
+    private double highwayFuelL;
 
     private boolean armed;
     private boolean running;
@@ -80,7 +84,39 @@ public final class TripTracker {
         synchronized (lock) {
             recording = false;
             liveFrozen = true;
-            return finalizeLocked(context, lastMs);
+            boolean saved = finalizeLocked(context, lastMs);
+            persistAverages(context);
+            return saved;
+        }
+    }
+
+    /** Сохранить последние средние расходы по городу и трассе в настройки. */
+    public void persistAverages(Context context) {
+        if (context == null) {
+            return;
+        }
+        synchronized (lock) {
+            double city = cityDistanceKm > 0.05 ? cityFuelL / cityDistanceKm * 100.0 : Double.NaN;
+            double highway = highwayDistanceKm > 0.05
+                    ? highwayFuelL / highwayDistanceKm * 100.0 : Double.NaN;
+            if (!Double.isNaN(city) && city > 0.1 && city < 100.0) {
+                Settings.saveShownCityConsumption(context, city);
+            }
+            if (!Double.isNaN(highway) && highway > 0.1 && highway < 100.0) {
+                Settings.saveShownHighwayConsumption(context, highway);
+            }
+        }
+    }
+
+    public double cityAvgConsumption() {
+        synchronized (lock) {
+            return cityDistanceKm > 0.05 ? cityFuelL / cityDistanceKm * 100.0 : Double.NaN;
+        }
+    }
+
+    public double highwayAvgConsumption() {
+        synchronized (lock) {
+            return highwayDistanceKm > 0.05 ? highwayFuelL / highwayDistanceKm * 100.0 : Double.NaN;
         }
     }
 
@@ -139,6 +175,10 @@ public final class TripTracker {
         instantFuelLph = 0;
         haveSpeed = false;
         drivingMs = 0;
+        cityDistanceKm = 0;
+        cityFuelL = 0;
+        highwayDistanceKm = 0;
+        highwayFuelL = 0;
         liveFrozen = false;
     }
 
@@ -174,9 +214,19 @@ public final class TripTracker {
         double dtHours = dtMs / 3600000.0;
         if (dtMs > 0) {
             if (speedValue != null) {
-                distanceKm += speed * dtHours;
+                double distance = speed * dtHours;
+                distanceKm += distance;
                 if (speed > 2.0) {
                     drivingMs += dtMs;
+                }
+                if (fuelValue != null && fuelValue > 0) {
+                    double fuel = fuelValue * dtHours;
+                    double blend = Math.max(0.0,
+                            Math.min(1.0, (speed - 60.0) / 30.0));
+                    cityDistanceKm += distance * (1.0 - blend);
+                    cityFuelL += fuel * (1.0 - blend);
+                    highwayDistanceKm += distance * blend;
+                    highwayFuelL += fuel * blend;
                 }
             }
             if (fuelValue != null && fuelValue > 0) {

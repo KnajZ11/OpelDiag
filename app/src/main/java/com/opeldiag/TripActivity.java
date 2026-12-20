@@ -681,6 +681,7 @@ public class TripActivity extends BaseActivity {
         if (odo >= 0) {
             Settings.saveOdoLast(this, odo);
         }
+        TripTracker.get().persistAverages(this);
         if (link != null) {
             link.stopPolling();
             link = null;

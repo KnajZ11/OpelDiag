@@ -32,8 +32,17 @@ public final class Settings {
     private static final String KEY_CALIB_FUEL = "calib_fuel_l";
     private static final String KEY_CALIB_SHOWN = "calib_shown_l100";
     private static final String KEY_CALIB_CITY = "calib_mode_city";
+    private static final String KEY_CALIB_CITY_DISTANCE = "calib_city_distance_km";
+    private static final String KEY_CALIB_CITY_FUEL = "calib_city_fuel_l";
+    private static final String KEY_CALIB_CITY_SHOWN = "calib_city_shown_l100";
+    private static final String KEY_CALIB_HIGHWAY_DISTANCE = "calib_highway_distance_km";
+    private static final String KEY_CALIB_HIGHWAY_FUEL = "calib_highway_fuel_l";
+    private static final String KEY_CALIB_HIGHWAY_SHOWN = "calib_highway_shown_l100";
+    private static final String KEY_SHOWN_CITY = "shown_city_l100";
+    private static final String KEY_SHOWN_HIGHWAY = "shown_highway_l100";
     private static final String KEY_GRAPH_VISIBLE = "graph_visible";
     private static final String KEY_GRAPH_WINDOW = "graph_window_sec";
+    private static final String KEY_MAIN_ORDER = "main_section_order";
     private static final String KEY_DEMO = "demo_mode";
     private static final String KEY_ODO_START = "odo_start_km";
     private static final String KEY_ODO_LAST = "odo_last_km";
@@ -156,6 +165,15 @@ public final class Settings {
         }
     }
 
+    /** Порядок разделов на главной: id через запятую; null — стандартный. */
+    public static String mainSectionOrder(Context context) {
+        return prefs(context).getString(KEY_MAIN_ORDER, null);
+    }
+
+    public static void saveMainSectionOrder(Context context, String order) {
+        prefs(context).edit().putString(KEY_MAIN_ORDER, order == null ? "" : order).apply();
+    }
+
     public static double price(Context context) {
         return readDouble(context, KEY_PRICE, DEFAULT_PRICE, 0.0, 100.0);
     }
@@ -186,6 +204,65 @@ public final class Settings {
                 .putString(KEY_CALIB_SHOWN, shown == null ? "" : shown)
                 .putBoolean(KEY_CALIB_CITY, city)
                 .apply();
+    }
+
+    private static String calibValue(Context context, boolean city, String cityKey,
+                                     String highwayKey, String legacyKey) {
+        String key = city ? cityKey : highwayKey;
+        String stored = prefs(context).getString(key, null);
+        if (stored != null) {
+            return stored;
+        }
+        // Перенос значений 0.33/0.34, когда блок был один и режим хранился флагом.
+        if (calibModeCity(context) == city) {
+            return prefs(context).getString(legacyKey, null);
+        }
+        return null;
+    }
+
+    public static String calibDistance(Context context, boolean city) {
+        return calibValue(context, city, KEY_CALIB_CITY_DISTANCE,
+                KEY_CALIB_HIGHWAY_DISTANCE, KEY_CALIB_DISTANCE);
+    }
+
+    public static String calibFuel(Context context, boolean city) {
+        return calibValue(context, city, KEY_CALIB_CITY_FUEL,
+                KEY_CALIB_HIGHWAY_FUEL, KEY_CALIB_FUEL);
+    }
+
+    public static String calibShown(Context context, boolean city) {
+        return calibValue(context, city, KEY_CALIB_CITY_SHOWN,
+                KEY_CALIB_HIGHWAY_SHOWN, KEY_CALIB_SHOWN);
+    }
+
+    public static void saveCalibInputs(Context context, boolean city, String distance,
+                                       String fuel, String shown) {
+        prefs(context).edit()
+                .putString(city ? KEY_CALIB_CITY_DISTANCE : KEY_CALIB_HIGHWAY_DISTANCE,
+                        distance == null ? "" : distance)
+                .putString(city ? KEY_CALIB_CITY_FUEL : KEY_CALIB_HIGHWAY_FUEL,
+                        fuel == null ? "" : fuel)
+                .putString(city ? KEY_CALIB_CITY_SHOWN : KEY_CALIB_HIGHWAY_SHOWN,
+                        shown == null ? "" : shown)
+                .apply();
+    }
+
+    public static double shownCityConsumption(Context context) {
+        return readDouble(context, KEY_SHOWN_CITY, 0.0, 0.0, 100.0);
+    }
+
+    public static double shownHighwayConsumption(Context context) {
+        return readDouble(context, KEY_SHOWN_HIGHWAY, 0.0, 0.0, 100.0);
+    }
+
+    public static void saveShownCityConsumption(Context context, double value) {
+        prefs(context).edit().putFloat(KEY_SHOWN_CITY,
+                (float) clamp(value, 0.0, 100.0)).apply();
+    }
+
+    public static void saveShownHighwayConsumption(Context context, double value) {
+        prefs(context).edit().putFloat(KEY_SHOWN_HIGHWAY,
+                (float) clamp(value, 0.0, 100.0)).apply();
     }
 
     public static boolean demo(Context context) {
