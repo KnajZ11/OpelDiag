@@ -65,7 +65,7 @@ public class MainActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setTitle("OpelDiag 0.29 · Omega B 2.2 DTI");
+        setTitle("OpelDiag 0.30 · Omega B 2.2 DTI");
         setContentView(buildLayout());
         updateStatus();
         setupCrashBanner();
@@ -191,6 +191,11 @@ public class MainActivity extends BaseActivity {
                         v -> openScreen(SettingsActivity.class)),
                 createTile("Диагностика", "журнал и отчёт", R.drawable.ic_logs, Ui.WARN,
                         v -> openScreen(DiagnosticsActivity.class)));
+
+        AuthorCredit credit = new AuthorCredit(this);
+        LinearLayout.LayoutParams creditParams = Ui.matchWrap();
+        creditParams.topMargin = Ui.dp(this, 14);
+        root.addView(credit, creditParams);
 
         page.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
