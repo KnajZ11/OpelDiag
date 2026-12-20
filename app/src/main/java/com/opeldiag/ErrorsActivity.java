@@ -126,16 +126,16 @@ public class ErrorsActivity extends BaseActivity {
                 current.setTimeout(8000);
                 current.resetAdapter();
                 String[][] variants = {
-                        {"ISO 9141-2 · адрес 10 · 68 6A F1", "ATKW0", "ATSP3", "ATIIA 10",
-                                "ATIB 10", "ATSH 68 6A F1", "1A 90"},
                         {"ISO 9141-2 · адрес 33 · 68 6A F1", "ATKW0", "ATSP3", "ATIIA 33",
                                 "ATIB 10", "ATSH 68 6A F1", "1A 90"},
-                        {"ISO 14230 5 бод · адрес 10 · 68 6A F1", "ATKW0", "ATSP4", "ATIIA 10",
-                                "ATIB 10", "ATSH 68 6A F1", "1A 90"},
-                        {"ISO 14230 5 бод · адрес 10 · 81 10 F1", "ATKW0", "ATSP4", "ATIIA 10",
+                        {"ISO 9141-2 · адрес 33 · 68 10 F1", "ATKW0", "ATSP3", "ATIIA 33",
+                                "ATIB 10", "ATSH 68 10 F1", "1A 90"},
+                        {"ISO 9141-2 · адрес 33 · 81 10 F1", "ATKW0", "ATSP3", "ATIIA 33",
                                 "ATIB 10", "ATSH 81 10 F1", "1A 90"},
-                        {"ISO 14230 fast · 68 6A F1", "ATKW0", "ATSP5", "ATSH 68 6A F1", "1A 90"},
-                        {"ISO 14230 fast · 81 10 F1", "ATKW0", "ATSP5", "ATSH 81 10 F1", "1A 90"}
+                        {"ISO 9141-2 · адрес 33 · 83 10 F1", "ATKW0", "ATSP3", "ATIIA 33",
+                                "ATIB 10", "ATSH 83 10 F1", "1A 90"},
+                        {"ISO 14230 5 бод · адрес 33 · 81 10 F1", "ATKW0", "ATSP4", "ATIIA 33",
+                                "ATIB 10", "ATSH 81 10 F1", "1A 90"}
                 };
                 boolean answered = false;
                 for (String[] variant : variants) {

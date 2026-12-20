@@ -46,8 +46,6 @@
             android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity android:name=".CalibrationActivity" android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
-        <activity android:name=".OdometerSettingsActivity" android:exported="false"
-            android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity android:name=".DiagnosticsActivity" android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 

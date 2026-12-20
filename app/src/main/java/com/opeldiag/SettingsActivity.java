@@ -12,14 +12,14 @@ import android.widget.TextView;
 import java.util.Locale;
 
 /**
- * Настройки — хаб из подразделов: адаптер, калибровка, пробег для калибровки.
+ * Настройки — хаб из подразделов: адаптер, калибровка и диагностика.
+ * Пробег для калибровки находится внутри калибровки (одна карточка).
  * Каждый подраздел открывается отдельным экраном.
  */
 public class SettingsActivity extends BaseActivity {
 
     private TextView adapterSubtitle;
     private TextView calibrationSubtitle;
-    private TextView odometerSubtitle;
     private TextView diagnosticsSubtitle;
 
     @Override
@@ -39,15 +39,14 @@ public class SettingsActivity extends BaseActivity {
                 v -> startActivity(new Intent(this, AdapterSettingsActivity.class)));
         calibrationSubtitle = addHubCard(content, "Калибровка", R.drawable.ic_settings, Ui.ACCENT,
                 v -> startActivity(new Intent(this, CalibrationActivity.class)));
-        odometerSubtitle = addHubCard(content, "Пробег для калибровки", R.drawable.ic_route, Ui.GOOD,
-                v -> startActivity(new Intent(this, OdometerSettingsActivity.class)));
         diagnosticsSubtitle = addHubCard(content, "Диагностика", R.drawable.ic_logs, Ui.WARN,
                 v -> startActivity(new Intent(this, DiagnosticsActivity.class)));
 
         TextView note = Ui.text(this,
                 "Каждый подраздел открывается отдельно, возврат — кнопкой «←». "
-                        + "В калибровке есть пробег для калибровки, VE, lambda, поправки город/трасса, "
-                        + "топливо и демо-режим. В диагностике — журнал работы, ошибки и отчёт. "
+                        + "В калибровке — двигатель, VE, lambda, поправки город/трасса, "
+                        + "топливо, демо-режим, калькулятор и пробег для калибровки. "
+                        + "В диагностике — журнал работы, ошибки и отчёт. "
                         + "Паспортные данные двигателей — из таблиц Википедии "
                         + "(CC BY-SA 4.0); PID и формулы OBD-II — публичный SAE J1979.",
                 11.5f, Ui.MUTED);
@@ -119,19 +118,6 @@ public class SettingsActivity extends BaseActivity {
         }
         calibrationSubtitle.setText(String.format(Locale.US, "%s · город %.2f / трасса %.2f",
                 Settings.preset(this).id, Settings.factorCity(this), Settings.factorHighway(this)));
-
-        double start = Settings.odoStartKm(this);
-        double last = Settings.odoLastKm(this);
-        if (start >= 0 && last >= 0) {
-            odometerSubtitle.setText("Старт: " + OdometerCard.formatOdo(start)
-                    + " км · сейчас: " + OdometerCard.formatOdo(last) + " км");
-        } else if (start >= 0) {
-            odometerSubtitle.setText("Старт: " + OdometerCard.formatOdo(start) + " км");
-        } else if (last >= 0) {
-            odometerSubtitle.setText("Пробег: " + OdometerCard.formatOdo(last) + " км");
-        } else {
-            odometerSubtitle.setText("Одометр, старт/текущий пробег, счётчики PID 31/21");
-        }
 
         LinkStatus.Snapshot state = LinkStatus.get();
         String crash = AppLog.latestCrash(this) == null ? "сбоев нет" : "есть отчёт о сбое";

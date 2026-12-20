@@ -84,15 +84,25 @@ public class CalibrationActivity extends BaseActivity {
                 + "топлива по чеку, проверь «Показанный расход» из «Поездки» и нажми "
                 + "«Рассчитать поправку» — новая поправка подставится в своё поле.");
 
+        String savedDistance = Settings.calibDistance(this);
+        String savedFuel = Settings.calibFuel(this);
+        String savedShown = Settings.calibShown(this);
         double lastDistance = lastKnownDistanceKm();
         double lastShown = lastKnownShownConsumption();
         calibrateDistanceField = emptyDecimalField("например 320");
-        if (lastDistance > 0) {
+        if (savedDistance != null) {
+            calibrateDistanceField.setText(savedDistance);
+        } else if (lastDistance > 0) {
             calibrateDistanceField.setText(String.format(Locale.US, "%.1f", lastDistance));
         }
         fuelLitersField = emptyDecimalField("например 30,5");
+        if (savedFuel != null) {
+            fuelLitersField.setText(savedFuel);
+        }
         shownConsumptionField = emptyDecimalField("например 7,2");
-        if (lastShown > 0) {
+        if (savedShown != null) {
+            shownConsumptionField.setText(savedShown);
+        } else if (lastShown > 0) {
             shownConsumptionField.setText(String.format(Locale.US, "%.2f", lastShown));
         }
         addPair(guideCard,
@@ -109,8 +119,14 @@ public class CalibrationActivity extends BaseActivity {
         guideCard.addView(modeCaption, Ui.matchWrap());
         LinearLayout modeRow = new LinearLayout(this);
         modeRow.setOrientation(LinearLayout.HORIZONTAL);
-        cityModeButton = Ui.button(this, "Город", v -> setCalibrationMode(true));
-        highwayModeButton = Ui.button(this, "Трасса", v -> setCalibrationMode(false));
+        cityModeButton = Ui.button(this, "Город", v -> {
+            setCalibrationMode(true);
+            persistCalibrationInputs();
+        });
+        highwayModeButton = Ui.button(this, "Трасса", v -> {
+            setCalibrationMode(false);
+            persistCalibrationInputs();
+        });
         LinearLayout.LayoutParams modeLeft = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         modeLeft.rightMargin = Ui.dp(this, 5);
@@ -120,7 +136,7 @@ public class CalibrationActivity extends BaseActivity {
         modeRight.leftMargin = Ui.dp(this, 5);
         modeRow.addView(highwayModeButton, modeRight);
         guideCard.addView(modeRow, Ui.matchWrap());
-        setCalibrationMode(true);
+        setCalibrationMode(Settings.calibModeCity(this));
 
         Button calcButton = Ui.primaryButton(this, "Рассчитать поправку",
                 v -> calculateCorrection());
@@ -401,6 +417,24 @@ public class CalibrationActivity extends BaseActivity {
         }
     }
 
+    @Override
+    protected void onPause() {
+        super.onPause();
+        persistCalibrationInputs();
+    }
+
+    private void persistCalibrationInputs() {
+        if (calibrateDistanceField == null || fuelLitersField == null
+                || shownConsumptionField == null) {
+            return;
+        }
+        Settings.saveCalibInputs(this,
+                calibrateDistanceField.getText().toString().trim(),
+                fuelLitersField.getText().toString().trim(),
+                shownConsumptionField.getText().toString().trim(),
+                calibrateCity);
+    }
+
     private void setCalibrationMode(boolean city) {
         calibrateCity = city;
         styleModeButton(cityModeButton, city);
@@ -472,6 +506,7 @@ public class CalibrationActivity extends BaseActivity {
         message.append("\nНажми «Сохранить калибровку» внизу.");
         calcResultView.setText(message.toString());
         calcResultView.setVisibility(View.VISIBLE);
+        persistCalibrationInputs();
         AppLog.i("calibration", "поправка " + mode + " " + currentFactor
                 + " -> " + newFactor + ", факт " + actual + ", показано " + shown);
         Toast.makeText(this, "Поправка «" + mode + "» пересчитана", Toast.LENGTH_SHORT).show();

@@ -19,6 +19,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -188,13 +189,17 @@ public abstract class BaseActivity extends Activity {
         int headerHeight = Ui.dp(this, 54);
 
         if (!isRootScreen()) {
-            TextView back = Ui.text(this, "←", 22, Ui.ACCENT);
-            back.setGravity(Gravity.CENTER);
+            ImageView back = new ImageView(this);
+            back.setImageResource(R.drawable.ic_back);
+            back.setColorFilter(Ui.TEXT);
+            back.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            int pad = Ui.dp(this, 6);
+            back.setPadding(pad, pad, pad, pad);
             back.setContentDescription("Назад");
             back.setBackground(Ui.clickable(this, 20, Ui.SURFACE_HIGH, Ui.STROKE, 0x44FFFFFF));
             back.setOnClickListener(v -> onBackPressed());
             LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(
-                    Ui.dp(this, 40), Ui.dp(this, 40));
+                    Ui.dp(this, 42), Ui.dp(this, 42));
             backParams.rightMargin = Ui.dp(this, 10);
             header.addView(back, backParams);
         }

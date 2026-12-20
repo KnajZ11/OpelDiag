@@ -28,6 +28,10 @@ public final class Settings {
     private static final String KEY_FACTOR_CITY = "factor_city";
     private static final String KEY_FACTOR_HIGHWAY = "factor_highway";
     private static final String KEY_PRICE = "fuel_price";
+    private static final String KEY_CALIB_DISTANCE = "calib_distance_km";
+    private static final String KEY_CALIB_FUEL = "calib_fuel_l";
+    private static final String KEY_CALIB_SHOWN = "calib_shown_l100";
+    private static final String KEY_CALIB_CITY = "calib_mode_city";
     private static final String KEY_DEMO = "demo_mode";
     private static final String KEY_ODO_START = "odo_start_km";
     private static final String KEY_ODO_LAST = "odo_last_km";
@@ -122,6 +126,34 @@ public final class Settings {
 
     public static double price(Context context) {
         return readDouble(context, KEY_PRICE, DEFAULT_PRICE, 0.0, 100.0);
+    }
+
+    // Введённые значения калькулятора калибровки по баку. null — ещё не вводили
+    // (тогда экран сам подставит пробег/расход из последней поездки).
+    public static String calibDistance(Context context) {
+        return prefs(context).getString(KEY_CALIB_DISTANCE, null);
+    }
+
+    public static String calibFuel(Context context) {
+        return prefs(context).getString(KEY_CALIB_FUEL, null);
+    }
+
+    public static String calibShown(Context context) {
+        return prefs(context).getString(KEY_CALIB_SHOWN, null);
+    }
+
+    public static boolean calibModeCity(Context context) {
+        return readBool(context, KEY_CALIB_CITY, true);
+    }
+
+    public static void saveCalibInputs(Context context, String distance, String fuel,
+                                       String shown, boolean city) {
+        prefs(context).edit()
+                .putString(KEY_CALIB_DISTANCE, distance == null ? "" : distance)
+                .putString(KEY_CALIB_FUEL, fuel == null ? "" : fuel)
+                .putString(KEY_CALIB_SHOWN, shown == null ? "" : shown)
+                .putBoolean(KEY_CALIB_CITY, city)
+                .apply();
     }
 
     public static boolean demo(Context context) {

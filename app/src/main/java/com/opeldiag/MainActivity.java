@@ -65,7 +65,7 @@ public class MainActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setTitle("OpelDiag 0.32 · Omega B 2.2 DTI");
+        setTitle("OpelDiag 0.33 · Omega B 2.2 DTI");
         setContentView(buildLayout());
         updateStatus();
         setupCrashBanner();
@@ -73,7 +73,7 @@ public class MainActivity extends BaseActivity {
             log("выбери адаптер один раз — дальше приложение его запомнит");
             pickAdapter(this::onAdapterChosen);
         } else {
-            log("адаптер сохранён: " + Settings.deviceName(this) + " — жми «Проба связи»");
+            log("адаптер сохранён: " + Settings.deviceName(this) + " — жми «Подключение»");
         }
     }
 
@@ -188,10 +188,9 @@ public class MainActivity extends BaseActivity {
                 createTile("Поделиться", "отправить лог", R.drawable.ic_share, Ui.ACCENT,
                         v -> shareLastLog()));
         addTileRow(tiles,
-                createTile("Настройки", "адаптер, калибровка, пробег", R.drawable.ic_settings, Ui.ACCENT,
-                        v -> openScreen(SettingsActivity.class)),
-                createTile("Диагностика", "журнал и отчёт", R.drawable.ic_logs, Ui.WARN,
-                        v -> openScreen(DiagnosticsActivity.class)));
+                createTile("Настройки", "адаптер, калибровка, диагностика", R.drawable.ic_settings,
+                        Ui.ACCENT, v -> openScreen(SettingsActivity.class)),
+                null);
 
         AuthorCredit credit = new AuthorCredit(this);
         LinearLayout.LayoutParams creditParams = Ui.matchWrap();
@@ -268,8 +267,16 @@ public class MainActivity extends BaseActivity {
     private void addTileRow(LinearLayout parent, Tile left, Tile right) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.addView(left.root, tileParams(true));
-        row.addView(right.root, tileParams(false));
+        if (right == null) {
+            int m = Ui.dp(this, 4);
+            LinearLayout.LayoutParams single = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            single.setMargins(m, m, m, m);
+            row.addView(left.root, single);
+        } else {
+            row.addView(left.root, tileParams(true));
+            row.addView(right.root, tileParams(false));
+        }
         parent.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
     }
@@ -347,13 +354,13 @@ public class MainActivity extends BaseActivity {
         actionsAddress = address;
         heroActions.removeAllViews();
         if (address != null) {
-            Button probe = Ui.primaryButton(this, "Проба связи", v -> runProbe());
+            Button probe = Ui.primaryButton(this, "Подключение", v -> runProbe());
             heroActions.addView(probe, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
         } else {
             Button pick = Ui.primaryButton(this, "Выбрать адаптер",
                     v -> pickAdapter(this::onAdapterChosen));
-            Button probe = Ui.button(this, "Проба связи", v -> runProbe());
+            Button probe = Ui.button(this, "Подключение", v -> runProbe());
             heroActions.addView(pick, actionParams(true));
             heroActions.addView(probe, actionParams(false));
         }
@@ -381,7 +388,7 @@ public class MainActivity extends BaseActivity {
                 active ? Ui.DANGER_SOFT : Ui.ACCENT_SOFT, 0, 0));
     }
 
-    // --- Проба связи ---
+    // --- Подключение ---
 
     private void runProbe() {
         ObdLink current = link;
@@ -440,7 +447,7 @@ public class MainActivity extends BaseActivity {
                 LinkStatus.error("проба: " + e.getMessage());
                 AppLog.e("probe", "сбой пробы", e);
             } finally {
-                ui.post(() -> showResult("Проба связи"));
+                ui.post(() -> showResult("Подключение"));
             }
         });
     }

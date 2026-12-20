@@ -157,7 +157,7 @@ public class DiagnosticsActivity extends BaseActivity {
                 || fullError.toLowerCase(Locale.US).contains("bluetoothsocket");
         if (socketProblem) {
             return "\nСовет: проверь, что адаптер вставлен в разъём, включён и не подключён "
-                    + "к другому телефону, затем повтори пробу связи.";
+                    + "к другому телефону, затем нажми «Подключение» на главном экране.";
         }
         return fullError.indexOf('\n') >= 0
                 ? "\nПолный стек — в журнале ниже и в отчёте." : "";
