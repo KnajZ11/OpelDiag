@@ -56,18 +56,19 @@ public class CalibrationActivity extends BaseActivity {
         final boolean city;
         final EditText distance;
         final EditText fuel;
-        final EditText shown;
         final TextView actual;
+        final TextView shownValue;
+        double shownConsumption = Double.NaN;
         TextView result;
         Button apply;
 
-        TankBlock(boolean city, EditText distance, EditText fuel, EditText shown,
-                  TextView actual) {
+        TankBlock(boolean city, EditText distance, EditText fuel,
+                  TextView actual, TextView shownValue) {
             this.city = city;
             this.distance = distance;
             this.fuel = fuel;
-            this.shown = shown;
             this.actual = actual;
+            this.shownValue = shownValue;
         }
     }
 
@@ -389,13 +390,14 @@ public class CalibrationActivity extends BaseActivity {
         Settings.saveCalibInputs(this, block.city,
                 block.distance.getText().toString().trim(),
                 block.fuel.getText().toString().trim(),
-                block.shown.getText().toString().trim());
+                Double.isNaN(block.shownConsumption) ? ""
+                        : String.format(Locale.US, "%.2f", block.shownConsumption));
     }
 
     /**
      * Блок калибровки по баку для одного режима: город или трасса.
-     * Факт по чеку считается сразу при вводе пробега и литров; расход по
-     * приложению подтягивается из поездки этого режима (или сохраняется свой).
+     * Факт по чеку считается сразу при вводе пробега и литров, расход по
+     * приложению подтягивается сам из поездки этого режима (не вводится вручную).
      */
     private TankBlock createTankBlock(LinearLayout parent, boolean city) {
         LinearLayout card = addCard(parent,
@@ -415,16 +417,6 @@ public class CalibrationActivity extends BaseActivity {
         if (savedFuel != null) {
             fuel.setText(savedFuel);
         }
-        EditText shown = emptyDecimalField("например 7,2");
-        String savedShown = Settings.calibShown(this, city);
-        if (savedShown != null) {
-            shown.setText(savedShown);
-        } else {
-            double autoShown = shownForMode(city);
-            if (autoShown > 0.1) {
-                shown.setText(String.format(Locale.US, "%.2f", autoShown));
-            }
-        }
         addPair(card,
                 fieldCell("Пробег за отрезок, км", distance),
                 fieldCell("Количество топлива, л", fuel));
@@ -434,12 +426,22 @@ public class CalibrationActivity extends BaseActivity {
         actual.setPadding(0, Ui.dp(this, 8), 0, 0);
         card.addView(actual, Ui.matchWrap());
 
-        LinearLayout shownCell = fieldCell("Расход по приложению, л/100 км", shown);
+        LinearLayout shownCell = new LinearLayout(this);
+        shownCell.setOrientation(LinearLayout.VERTICAL);
+        TextView shownCaption = Ui.text(this, "Расход по приложению, л/100 км", 11, Ui.MUTED);
+        shownCaption.setTypeface(Ui.medium(this));
+        shownCaption.setPadding(Ui.dp(this, 2), 0, 0, Ui.dp(this, 4));
+        shownCell.addView(shownCaption, Ui.matchWrap());
+        TextView shownValue = Ui.text(this, "—", 15, Ui.TEXT);
+        shownValue.setTypeface(Ui.medium(this));
+        shownValue.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        shownValue.setBackground(Ui.rounded(this, 12, Ui.SURFACE_HIGH, Ui.STROKE, 1f));
+        shownCell.addView(shownValue, Ui.matchWrap());
         LinearLayout.LayoutParams shownParams = Ui.matchWrap();
         shownParams.topMargin = Ui.dp(this, 8);
         card.addView(shownCell, shownParams);
 
-        TankBlock block = new TankBlock(city, distance, fuel, shown, actual);
+        TankBlock block = new TankBlock(city, distance, fuel, actual, shownValue);
         TextWatcher watcher = new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
@@ -476,6 +478,16 @@ public class CalibrationActivity extends BaseActivity {
     }
 
     private void updateActual(TankBlock block) {
+        double shown = shownForMode(block.city);
+        if (!Double.isNaN(shown) && shown > 0.1 && shown < 100.0) {
+            block.shownConsumption = shown;
+            block.shownValue.setText(String.format(Locale.US, "%.2f л/100 км", shown));
+            block.shownValue.setTextColor(Ui.TEXT);
+        } else {
+            block.shownConsumption = Double.NaN;
+            block.shownValue.setText("нет данных поездки этого режима");
+            block.shownValue.setTextColor(Ui.WARN);
+        }
         Double distance = parseOptional(block.distance);
         Double fuel = parseOptional(block.fuel);
         if (distance != null && distance > 0 && fuel != null && fuel > 0) {
@@ -483,12 +495,6 @@ public class CalibrationActivity extends BaseActivity {
             block.actual.setText(String.format(Locale.US,
                     "Факт по чеку: %.2f л/100 км (%.1f л / %.1f км)", actual, fuel, distance));
             block.actual.setTextColor(Ui.ACCENT);
-            if (block.shown.getText().toString().trim().isEmpty()) {
-                double autoShown = shownForMode(block.city);
-                if (autoShown > 0.1) {
-                    block.shown.setText(String.format(Locale.US, "%.2f", autoShown));
-                }
-            }
         } else {
             block.actual.setText("Факт по чеку: введи пробег и количество топлива");
             block.actual.setTextColor(Ui.MUTED);
@@ -512,7 +518,7 @@ public class CalibrationActivity extends BaseActivity {
     private void applyTankBlock(TankBlock block) {
         Double distance = parseOptional(block.distance);
         Double liters = parseOptional(block.fuel);
-        Double shown = parseOptional(block.shown);
+        double shown = block.shownConsumption;
         String mode = block.city ? "город" : "трасса";
         if (distance == null || distance <= 0) {
             invalid("Пробег за отрезок: введи километры больше 0");
@@ -522,8 +528,9 @@ public class CalibrationActivity extends BaseActivity {
             invalid("Количество топлива: введи литры больше 0");
             return;
         }
-        if (shown == null || shown <= 0) {
-            invalid("Расход по приложению: введи л/100 км или сначала запиши поездку");
+        if (Double.isNaN(shown) || shown <= 0) {
+            invalid("Расход по приложению ещё не подтянулся — проедь с открытой "
+                    + "«Поездкой» или запиши поездку этого режима");
             return;
         }
         EditText targetField = block.city ? factorCityField : factorHighwayField;
