@@ -3,7 +3,6 @@ package com.opeldiag;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
-import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -59,7 +58,6 @@ public class MainActivity extends BaseActivity {
     private ObdLink link;
     private volatile boolean recording;
     private volatile CsvRecorder activeRecorder;
-    private volatile File lastLog;
     private final Object recordLock = new Object();
     private int recordGen;
     private String actionsAddress;
@@ -69,7 +67,7 @@ public class MainActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setTitle("OpelDiag 0.37 · Omega B 2.2 DTI");
+        setTitle("OpelDiag 0.38 · Omega B 2.2 DTI");
         loadSections();
         setContentView(buildLayout());
         refreshDynamicSlots();
@@ -150,8 +148,6 @@ public class MainActivity extends BaseActivity {
                 R.drawable.ic_scan, Ui.ACCENT));
         list.add(new Section("vin", "VIN", "номер кузова",
                 R.drawable.ic_vin, Ui.ACCENT));
-        list.add(new Section("share", "Поделиться", "отправить лог",
-                R.drawable.ic_share, Ui.ACCENT));
         list.add(new Section("record", "Запись лога", "CSV онлайн",
                 R.drawable.ic_record, Ui.ACCENT));
         list.add(new Section("settings", "Настройки", "адаптер, диагностика",
@@ -270,8 +266,6 @@ public class MainActivity extends BaseActivity {
         addSlotRow(tiles, new int[]{STYLE_COMPACT, STYLE_COMPACT, STYLE_COMPACT},
                 new float[]{1f, 1f, 1f});
         addSlotRow(tiles, new int[]{STYLE_WIDE, STYLE_COMPACT}, new float[]{2f, 1f});
-        addSlotRow(tiles, new int[]{STYLE_COMPACT, STYLE_COMPACT, STYLE_COMPACT},
-                new float[]{1f, 1f, 1f});
         addSlotRow(tiles, new int[]{STYLE_WIDE, STYLE_COMPACT}, new float[]{2f, 1f});
         for (int i = 0; i < slots.size() && i < sections.size(); i++) {
             bindSlot(slots.get(i), sections.get(i));
@@ -534,9 +528,6 @@ public class MainActivity extends BaseActivity {
                 break;
             case "vin":
                 openScreen(VinActivity.class);
-                break;
-            case "share":
-                shareLastLog();
                 break;
             case "record":
                 toggleRecording();
@@ -924,7 +915,6 @@ public class MainActivity extends BaseActivity {
                         return;
                     }
                     activeRecorder = recorder;
-                    lastLog = file;
                     ui.post(() -> log("запись: " + file.getAbsolutePath()));
                     current.startPolling(new ObdLink.PollListener() {
                         private long lastScreen;
@@ -1013,26 +1003,6 @@ public class MainActivity extends BaseActivity {
                 activeRecorder = null;
             }
         }
-    }
-
-    private void shareLastLog() {
-        File file = lastLog;
-        if (file == null || !file.exists()) {
-            file = LogFiles.latest(this);
-        }
-        if (file == null) {
-            toast("Логов нет — сначала запиши лог кнопкой «Запись лога»");
-            return;
-        }
-        Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType("text/csv");
-        Uri uri = LogProvider.uriFor(file);
-        send.putExtra(Intent.EXTRA_STREAM, uri);
-        send.putExtra(Intent.EXTRA_SUBJECT, file.getName());
-        send.setClipData(ClipData.newRawUri(file.getName(), uri));
-        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        log("отдаю файл: " + file.getName());
-        startActivity(Intent.createChooser(send, "Куда отправить лог"));
     }
 
     private boolean requireDevice() {

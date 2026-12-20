@@ -12,6 +12,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.opeldiag.core.CsvLog;
 import com.opeldiag.core.Sensor;
@@ -64,9 +65,11 @@ public class LogsActivity extends BaseActivity {
         listTop.setOrientation(LinearLayout.HORIZONTAL);
         listTop.addView(Ui.smallButton(this, "Обновить", v -> refreshList()), Ui.smallParams(this));
         listTop.addView(Ui.smallButton(this, "Последний лог", v -> openLatest()), Ui.smallParams(this));
+        listTop.addView(Ui.smallButton(this, "Поделиться", v -> shareLatest()), Ui.smallParams(this));
         listContainer.addView(listTop, Ui.matchWrap());
         TextView hint = Ui.text(this, "CSV лежат в Android/data/com.opeldiag/files/logs/. "
-                + "Нажми «Открыть» — график, тап по графику — курсор.", 12, Ui.MUTED);
+                + "Нажми «Открыть» — график, тап по графику — курсор. "
+                + "«Поделиться» отправит файл в Telegram или почту.", 12, Ui.MUTED);
         hint.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 6));
         listContainer.addView(hint, Ui.matchWrap());
         ScrollView listScroll = new ScrollView(this);
@@ -133,30 +136,37 @@ public class LogsActivity extends BaseActivity {
         }
         for (File file : files) {
             LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 8), Ui.dp(this, 9));
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 12), Ui.dp(this, 9));
             row.setBackground(Ui.card(this, 14, Ui.SURFACE, Ui.STROKE));
             TextView info = Ui.text(this, file.getName() + "\n"
                     + stamp.format(new Date(file.lastModified())) + " • "
                     + (file.length() / 1024) + " КБ", 12, Ui.TEXT);
             info.setLineSpacing(Ui.dp(this, 2), 1f);
-            LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            row.addView(info, infoParams);
-            View open = Ui.smallButton(this, "Открыть", v -> openFile(file));
-            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
-                    Ui.dp(this, 82), LinearLayout.LayoutParams.WRAP_CONTENT);
-            row.addView(open, bp);
-            View delete = Ui.smallButton(this, "Удалить", v -> confirmDelete(file));
-            LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(
-                    Ui.dp(this, 82), LinearLayout.LayoutParams.WRAP_CONTENT);
-            dp.leftMargin = Ui.dp(this, 4);
-            row.addView(delete, dp);
+            row.addView(info, Ui.matchWrap());
+            LinearLayout buttons = new LinearLayout(this);
+            buttons.setOrientation(LinearLayout.HORIZONTAL);
+            buttons.setPadding(0, Ui.dp(this, 6), 0, 0);
+            buttons.addView(Ui.smallButton(this, "Открыть", v -> openFile(file)),
+                    Ui.smallParams(this));
+            buttons.addView(Ui.smallButton(this, "Поделиться",
+                    v -> LogShare.share(this, file)), Ui.smallParams(this));
+            buttons.addView(Ui.smallButton(this, "Удалить", v -> confirmDelete(file)),
+                    Ui.smallParams(this));
+            row.addView(buttons, Ui.matchWrap());
             LinearLayout.LayoutParams rowParams = Ui.matchWrap();
             rowParams.bottomMargin = Ui.dp(this, 8);
             fileList.addView(row, rowParams);
         }
+    }
+
+    private void shareLatest() {
+        File latest = LogFiles.latest(this);
+        if (latest == null) {
+            Toast.makeText(this, "Логов нет — сначала запиши лог", Toast.LENGTH_LONG).show();
+            return;
+        }
+        LogShare.share(this, latest);
     }
 
     private void confirmDelete(File file) {
