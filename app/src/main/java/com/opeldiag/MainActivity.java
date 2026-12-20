@@ -65,7 +65,7 @@ public class MainActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setTitle("OpelDiag 0.30 · Omega B 2.2 DTI");
+        setTitle("OpelDiag 0.31 · Omega B 2.2 DTI");
         setContentView(buildLayout());
         updateStatus();
         setupCrashBanner();
@@ -96,25 +96,21 @@ public class MainActivity extends BaseActivity {
         }
     }
 
-    private ScrollView buildLayout() {
-        ScrollView page = new ScrollView(this);
-        page.setFillViewport(true);
-        page.setBackgroundColor(Ui.BG);
-        page.setVerticalScrollBarEnabled(false);
-
+    private LinearLayout buildLayout() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 24));
+        root.setBackgroundColor(Ui.BG);
+        root.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 8));
 
         crashBanner = Ui.warningBanner(this);
         crashBanner.setOnClickListener(v -> ReportShare.share(this));
         LinearLayout.LayoutParams crashParams = Ui.matchWrap();
-        crashParams.bottomMargin = Ui.dp(this, 10);
+        crashParams.bottomMargin = Ui.dp(this, 6);
         root.addView(crashBanner, crashParams);
 
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 16));
+        hero.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 12));
         hero.setBackground(Ui.card(this, 20, Ui.SURFACE, Ui.STROKE));
 
         LinearLayout heroTop = new LinearLayout(this);
@@ -137,16 +133,16 @@ public class MainActivity extends BaseActivity {
         heroTop.addView(demoBadge);
         hero.addView(heroTop, Ui.matchWrap());
 
-        heroDevice = Ui.text(this, "Адаптер не выбран", 24, Ui.TEXT);
+        heroDevice = Ui.text(this, "Адаптер не выбран", 22, Ui.TEXT);
         heroDevice.setTypeface(Ui.display(this));
         heroDevice.setSingleLine(true);
         heroDevice.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        heroDevice.setPadding(0, Ui.dp(this, 9), 0, 0);
+        heroDevice.setPadding(0, Ui.dp(this, 5), 0, 0);
         hero.addView(heroDevice, Ui.matchWrap());
 
-        heroDetail = Ui.text(this, "ELM327 Bluetooth SPP", 12, Ui.MUTED);
+        heroDetail = Ui.text(this, "ELM327 Bluetooth SPP", 11.5f, Ui.MUTED);
         heroDetail.setTypeface(Ui.medium(this));
-        heroDetail.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 14));
+        heroDetail.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 10));
         hero.addView(heroDetail, Ui.matchWrap());
 
         heroActions = new LinearLayout(this);
@@ -154,18 +150,23 @@ public class MainActivity extends BaseActivity {
         hero.addView(heroActions, Ui.matchWrap());
         root.addView(hero, Ui.matchWrap());
 
-        addSection(root, "Разделы", 16);
-        addTileRow(root,
+        addSection(root, "Разделы", 10);
+        LinearLayout tiles = new LinearLayout(this);
+        tiles.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tilesParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        root.addView(tiles, tilesParams);
+        addTileRow(tiles,
                 createTile("Показатели", "живые значения", R.drawable.ic_gauge, Ui.ACCENT,
                         v -> openScreen(LiveDataActivity.class)),
                 createTile("Панель", "шкалы приборов", R.drawable.ic_dashboard, Ui.ACCENT,
                         v -> openScreen(DashboardActivity.class)));
-        addTileRow(root,
+        addTileRow(tiles,
                 createTile("Графики", "кривые онлайн", R.drawable.ic_graph, Ui.GOOD,
                         v -> openScreen(GraphActivity.class)),
                 createTile("Ошибки", "коды и кадры", R.drawable.ic_alert, Ui.WARN,
                         v -> openScreen(ErrorsActivity.class)));
-        addTileRow(root,
+        addTileRow(tiles,
                 createTile("Поездка", "поездка и статистика", R.drawable.ic_route, Ui.GOOD,
                         v -> openScreen(TripActivity.class)),
                 createTile("Логи", "CSV-файлы", R.drawable.ic_logs, Ui.ACCENT,
@@ -173,7 +174,7 @@ public class MainActivity extends BaseActivity {
         Tile vinTile = createTile("VIN", "номер кузова", R.drawable.ic_vin, Ui.ACCENT,
                 v -> openScreen(VinActivity.class));
         vinSubtitle = vinTile.subtitle;
-        addTileRow(root,
+        addTileRow(tiles,
                 createTile("Снимок OBD", "разовый опрос", R.drawable.ic_scan, Ui.ACCENT,
                         v -> runObdData()),
                 vinTile);
@@ -183,10 +184,10 @@ public class MainActivity extends BaseActivity {
         recordTitle = recordTile.title;
         recordSubtitle = recordTile.subtitle;
         recordIcon = recordTile.icon;
-        addTileRow(root, recordTile,
+        addTileRow(tiles, recordTile,
                 createTile("Поделиться", "отправить лог", R.drawable.ic_share, Ui.ACCENT,
                         v -> shareLastLog()));
-        addTileRow(root,
+        addTileRow(tiles,
                 createTile("Настройки", "адаптер, калибровка, пробег", R.drawable.ic_settings, Ui.ACCENT,
                         v -> openScreen(SettingsActivity.class)),
                 createTile("Диагностика", "журнал и отчёт", R.drawable.ic_logs, Ui.WARN,
@@ -194,12 +195,9 @@ public class MainActivity extends BaseActivity {
 
         AuthorCredit credit = new AuthorCredit(this);
         LinearLayout.LayoutParams creditParams = Ui.matchWrap();
-        creditParams.topMargin = Ui.dp(this, 14);
+        creditParams.topMargin = Ui.dp(this, 4);
         root.addView(credit, creditParams);
-
-        page.addView(root, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return page;
+        return root;
     }
 
     private LinearLayout.LayoutParams actionParams(boolean left) {
@@ -267,17 +265,18 @@ public class MainActivity extends BaseActivity {
         return Ui.ACCENT_SOFT;
     }
 
-    private void addTileRow(LinearLayout root, Tile left, Tile right) {
+    private void addTileRow(LinearLayout parent, Tile left, Tile right) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.addView(left.root, tileParams(true));
         row.addView(right.root, tileParams(false));
-        root.addView(row, Ui.matchWrap());
+        parent.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
     }
 
     private LinearLayout.LayoutParams tileParams(boolean left) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                0, Ui.dp(this, 62), 1f);
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         int m = Ui.dp(this, 4);
         params.setMargins(left ? 0 : m, m, left ? m : 0, m);
         return params;

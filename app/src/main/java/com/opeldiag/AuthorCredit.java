@@ -26,7 +26,7 @@ public class AuthorCredit extends LinearLayout {
         super(context);
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER_HORIZONTAL);
-        setPadding(Ui.dp(context, 8), Ui.dp(context, 18), Ui.dp(context, 8), Ui.dp(context, 4));
+        setPadding(Ui.dp(context, 8), Ui.dp(context, 8), Ui.dp(context, 8), Ui.dp(context, 2));
 
         TextView caption = Ui.caption(context, "OPELDIAG " + AppLog.version(context));
         caption.setGravity(Gravity.CENTER);
