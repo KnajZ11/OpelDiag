@@ -51,6 +51,7 @@ public class MainActivity extends BaseActivity {
     private TextView recordSubtitle;
     private TextView vinSubtitle;
     private ImageView recordIcon;
+    private LinearLayout recordRoot;
     private LinearLayout heroActions;
     private ObdLink link;
     private volatile boolean recording;
@@ -65,7 +66,7 @@ public class MainActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setTitle("OpelDiag 0.33 · Omega B 2.2 DTI");
+        setTitle("OpelDiag 0.34 · Omega B 2.2 DTI");
         setContentView(buildLayout());
         updateStatus();
         setupCrashBanner();
@@ -156,41 +157,56 @@ public class MainActivity extends BaseActivity {
         LinearLayout.LayoutParams tilesParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         root.addView(tiles, tilesParams);
+
         addTileRow(tiles,
-                createTile("Показатели", "живые значения", R.drawable.ic_gauge, Ui.ACCENT,
-                        v -> openScreen(LiveDataActivity.class)),
-                createTile("Панель", "шкалы приборов", R.drawable.ic_dashboard, Ui.ACCENT,
-                        v -> openScreen(DashboardActivity.class)));
+                new View[]{createFeatureTile("Показатели", "живые значения",
+                        R.drawable.ic_gauge, Ui.ACCENT,
+                        v -> openScreen(LiveDataActivity.class)).root},
+                new float[]{1f});
         addTileRow(tiles,
-                createTile("Графики", "кривые онлайн", R.drawable.ic_graph, Ui.GOOD,
-                        v -> openScreen(GraphActivity.class)),
-                createTile("Ошибки", "коды и кадры", R.drawable.ic_alert, Ui.WARN,
-                        v -> openScreen(ErrorsActivity.class)));
+                new View[]{
+                        createCompactTile("Панель", "шкалы приборов", R.drawable.ic_dashboard,
+                                Ui.ACCENT, v -> openScreen(DashboardActivity.class)).root,
+                        createCompactTile("Графики", "кривые онлайн", R.drawable.ic_graph,
+                                Ui.GOOD, v -> openScreen(GraphActivity.class)).root,
+                        createCompactTile("Ошибки", "коды и кадры", R.drawable.ic_alert,
+                                Ui.WARN, v -> openScreen(ErrorsActivity.class)).root
+                },
+                new float[]{1f, 1f, 1f});
         addTileRow(tiles,
-                createTile("Поездка", "поездка и статистика", R.drawable.ic_route, Ui.GOOD,
-                        v -> openScreen(TripActivity.class)),
-                createTile("Логи", "CSV-файлы", R.drawable.ic_logs, Ui.ACCENT,
-                        v -> openScreen(LogsActivity.class)));
-        Tile vinTile = createTile("VIN", "номер кузова", R.drawable.ic_vin, Ui.ACCENT,
-                v -> openScreen(VinActivity.class));
+                new View[]{
+                        createWideTile("Поездка", "поездка и статистика", R.drawable.ic_route,
+                                Ui.GOOD, v -> openScreen(TripActivity.class)).root,
+                        createCompactTile("Логи", "CSV-файлы", R.drawable.ic_logs,
+                                Ui.ACCENT, v -> openScreen(LogsActivity.class)).root
+                },
+                new float[]{2f, 1f});
+        Tile vinTile = createCompactTile("VIN", "номер кузова", R.drawable.ic_vin,
+                Ui.ACCENT, v -> openScreen(VinActivity.class));
         vinSubtitle = vinTile.subtitle;
         addTileRow(tiles,
-                createTile("Снимок OBD", "разовый опрос", R.drawable.ic_scan, Ui.ACCENT,
-                        v -> runObdData()),
-                vinTile);
-
-        Tile recordTile = createTile("Запись лога", "CSV онлайн", R.drawable.ic_record,
+                new View[]{
+                        createCompactTile("Снимок OBD", "разовый опрос", R.drawable.ic_scan,
+                                Ui.ACCENT, v -> runObdData()).root,
+                        vinTile.root,
+                        createCompactTile("Поделиться", "отправить лог", R.drawable.ic_share,
+                                Ui.ACCENT, v -> shareLastLog()).root
+                },
+                new float[]{1f, 1f, 1f});
+        Tile recordTile = createWideTile("Запись лога", "CSV онлайн", R.drawable.ic_record,
                 Ui.ACCENT, v -> toggleRecording());
         recordTitle = recordTile.title;
         recordSubtitle = recordTile.subtitle;
         recordIcon = recordTile.icon;
-        addTileRow(tiles, recordTile,
-                createTile("Поделиться", "отправить лог", R.drawable.ic_share, Ui.ACCENT,
-                        v -> shareLastLog()));
+        recordRoot = recordTile.root;
         addTileRow(tiles,
-                createTile("Настройки", "адаптер, калибровка, диагностика", R.drawable.ic_settings,
-                        Ui.ACCENT, v -> openScreen(SettingsActivity.class)),
-                null);
+                new View[]{
+                        recordTile.root,
+                        createCompactTile("Настройки", "адаптер, диагностика",
+                                R.drawable.ic_settings, Ui.ACCENT,
+                                v -> openScreen(SettingsActivity.class)).root
+                },
+                new float[]{2f, 1f});
 
         AuthorCredit credit = new AuthorCredit(this);
         LinearLayout.LayoutParams creditParams = Ui.matchWrap();
@@ -208,47 +224,155 @@ public class MainActivity extends BaseActivity {
     }
 
     private void addSection(LinearLayout root, String text, int topDp) {
-        TextView caption = Ui.caption(this, text);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 4), 0, 0, 0);
+        row.addView(Ui.caption(this, text));
+        View line = new View(this);
+        line.setBackgroundColor(Ui.STROKE);
+        LinearLayout.LayoutParams lineParams = new LinearLayout.LayoutParams(
+                0, Ui.dp(this, 1), 1f);
+        lineParams.leftMargin = Ui.dp(this, 10);
+        row.addView(line, lineParams);
         LinearLayout.LayoutParams params = Ui.matchWrap();
         params.topMargin = Ui.dp(this, topDp);
-        params.bottomMargin = Ui.dp(this, 4);
-        params.leftMargin = Ui.dp(this, 4);
-        root.addView(caption, params);
+        params.bottomMargin = Ui.dp(this, 2);
+        root.addView(row, params);
     }
 
-    private Tile createTile(String title, String subtitle, int iconRes, int tint,
-                            View.OnClickListener action) {
+    /** Крупная карточка на всю ширину: главный раздел. */
+    private Tile createFeatureTile(String title, String subtitle, int iconRes, int tint,
+                                   View.OnClickListener action) {
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.HORIZONTAL);
         tile.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        tile.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
-        tile.setBackground(Ui.clickable(this, 14, Ui.SURFACE, Ui.STROKE, 0x33FFFFFF));
+        tile.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        tile.setBackground(Ui.clickableGradient(this, 20,
+                new int[]{softFor(tint), Ui.SURFACE}, Ui.STROKE, 0x33FFFFFF));
         tile.setOnClickListener(action);
 
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(iconRes);
-        icon.setColorFilter(tint);
-        icon.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
-        icon.setBackground(Ui.rounded(this, 10, softFor(tint), 0, 0));
+        ImageView icon = iconView(iconRes, tint, 42, 8, 12);
         LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(
-                Ui.dp(this, 34), Ui.dp(this, 34));
-        iconParams.rightMargin = Ui.dp(this, 9);
+                Ui.dp(this, 42), Ui.dp(this, 42));
+        iconParams.rightMargin = Ui.dp(this, 12);
         tile.addView(icon, iconParams);
 
         LinearLayout textColumn = new LinearLayout(this);
         textColumn.setOrientation(LinearLayout.VERTICAL);
-        TextView titleView = Ui.text(this, title, 14, Ui.TEXT);
+        TextView titleView = Ui.text(this, title, 17.5f, Ui.TEXT);
         titleView.setTypeface(Ui.display(this));
         titleView.setSingleLine(true);
         titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        TextView subtitleView = Ui.text(this, subtitle, 10, Ui.MUTED);
+        TextView subtitleView = Ui.text(this, subtitle, 11, Ui.MUTED);
         subtitleView.setSingleLine(true);
         subtitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         textColumn.addView(titleView, Ui.matchWrap());
         textColumn.addView(subtitleView, Ui.matchWrap());
         tile.addView(textColumn, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView arrow = chevron(20, tint, true);
+        tile.addView(arrow, new LinearLayout.LayoutParams(
+                Ui.dp(this, 28), Ui.dp(this, 28)));
         return new Tile(tile, titleView, subtitleView, icon);
+    }
+
+    /** Широкая карточка 2/3: горизонтальная, как главная, но компактнее. */
+    private Tile createWideTile(String title, String subtitle, int iconRes, int tint,
+                                View.OnClickListener action) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.HORIZONTAL);
+        tile.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        tile.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+        tile.setBackground(Ui.clickableGradient(this, 18,
+                new int[]{softFor(tint), Ui.SURFACE}, Ui.STROKE, 0x33FFFFFF));
+        tile.setOnClickListener(action);
+
+        ImageView icon = iconView(iconRes, tint, 36, 7, 11);
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(
+                Ui.dp(this, 36), Ui.dp(this, 36));
+        iconParams.rightMargin = Ui.dp(this, 10);
+        tile.addView(icon, iconParams);
+
+        LinearLayout textColumn = new LinearLayout(this);
+        textColumn.setOrientation(LinearLayout.VERTICAL);
+        TextView titleView = Ui.text(this, title, 15.5f, Ui.TEXT);
+        titleView.setTypeface(Ui.display(this));
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView subtitleView = Ui.text(this, subtitle, 10.5f, Ui.MUTED);
+        subtitleView.setSingleLine(true);
+        subtitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        textColumn.addView(titleView, Ui.matchWrap());
+        textColumn.addView(subtitleView, Ui.matchWrap());
+        tile.addView(textColumn, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView arrow = chevron(16, tint, true);
+        tile.addView(arrow, new LinearLayout.LayoutParams(
+                Ui.dp(this, 24), Ui.dp(this, 24)));
+        return new Tile(tile, titleView, subtitleView, icon);
+    }
+
+    /** Компактная вертикальная карточка 1/3: иконка сверху, подпись снизу. */
+    private Tile createCompactTile(String title, String subtitle, int iconRes, int tint,
+                                   View.OnClickListener action) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 9), Ui.dp(this, 8));
+        tile.setBackground(Ui.clickableGradient(this, 18,
+                new int[]{Ui.SURFACE_HIGH, Ui.SURFACE}, Ui.STROKE, 0x33FFFFFF));
+        tile.setOnClickListener(action);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        ImageView icon = iconView(iconRes, tint, 32, 6, 10);
+        top.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 32)));
+        View spacer = new View(this);
+        top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView arrow = chevron(15, tint, false);
+        top.addView(arrow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        tile.addView(top, Ui.matchWrap());
+
+        View gap = new View(this);
+        tile.addView(gap, new LinearLayout.LayoutParams(1, 0, 1f));
+
+        TextView titleView = Ui.text(this, title, 13.5f, Ui.TEXT);
+        titleView.setTypeface(Ui.display(this));
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView subtitleView = Ui.text(this, subtitle, 9.5f, Ui.MUTED);
+        subtitleView.setSingleLine(true);
+        subtitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tile.addView(titleView, Ui.matchWrap());
+        tile.addView(subtitleView, Ui.matchWrap());
+        return new Tile(tile, titleView, subtitleView, icon);
+    }
+
+    private ImageView iconView(int iconRes, int tint, int sizeDp, int padDp, float radiusDp) {
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setColorFilter(tint);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int pad = Ui.dp(this, padDp);
+        icon.setPadding(pad, pad, pad, pad);
+        icon.setBackground(Ui.rounded(this, radiusDp, softFor(tint), 0, 0));
+        return icon;
+    }
+
+    private TextView chevron(float textSize, int tint, boolean circle) {
+        TextView arrow = Ui.text(this, "›", textSize, circle ? tint : Ui.MUTED);
+        arrow.setTypeface(Ui.medium(this));
+        arrow.setGravity(android.view.Gravity.CENTER);
+        if (circle) {
+            arrow.setBackground(Ui.rounded(this, 100, Ui.SURFACE_HIGH, Ui.STROKE, 1f));
+        } else {
+            arrow.setPadding(0, 0, Ui.dp(this, 2), 0);
+        }
+        return arrow;
     }
 
     private int softFor(int tint) {
@@ -256,37 +380,26 @@ public class MainActivity extends BaseActivity {
             return Ui.WARN_SOFT;
         }
         if (tint == Ui.GOOD) {
-            return android.graphics.Color.rgb(15, 46, 33);
+            return Ui.GOOD_SOFT;
         }
         if (tint == Ui.MUTED) {
-            return android.graphics.Color.rgb(29, 39, 50);
+            return Ui.SURFACE_HIGH;
         }
         return Ui.ACCENT_SOFT;
     }
 
-    private void addTileRow(LinearLayout parent, Tile left, Tile right) {
+    private void addTileRow(LinearLayout parent, View[] tiles, float[] weights) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        if (right == null) {
+        for (int i = 0; i < tiles.length; i++) {
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, weights[i]);
             int m = Ui.dp(this, 4);
-            LinearLayout.LayoutParams single = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            single.setMargins(m, m, m, m);
-            row.addView(left.root, single);
-        } else {
-            row.addView(left.root, tileParams(true));
-            row.addView(right.root, tileParams(false));
+            params.setMargins(m, m, m, m);
+            row.addView(tiles[i], params);
         }
         parent.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-    }
-
-    private LinearLayout.LayoutParams tileParams(boolean left) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        int m = Ui.dp(this, 4);
-        params.setMargins(left ? 0 : m, m, left ? m : 0, m);
-        return params;
     }
 
     private void openScreen(Class<?> activityClass) {
@@ -384,8 +497,14 @@ public class MainActivity extends BaseActivity {
         recordTitle.setTextColor(active ? Ui.DANGER : Ui.TEXT);
         recordSubtitle.setText(active ? "идёт запись CSV" : "CSV онлайн");
         recordIcon.setColorFilter(active ? Ui.DANGER : Ui.ACCENT);
-        recordIcon.setBackground(Ui.rounded(this, 10,
+        recordIcon.setBackground(Ui.rounded(this, 11,
                 active ? Ui.DANGER_SOFT : Ui.ACCENT_SOFT, 0, 0));
+        if (recordRoot != null) {
+            recordRoot.setBackground(Ui.clickableGradient(this, 18,
+                    active ? new int[]{Ui.DANGER_SOFT, Ui.SURFACE}
+                            : new int[]{softFor(Ui.ACCENT), Ui.SURFACE},
+                    Ui.STROKE, 0x33FFFFFF));
+        }
     }
 
     // --- Подключение ---

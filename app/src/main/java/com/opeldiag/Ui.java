@@ -92,6 +92,17 @@ public final class Ui {
         return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, mask);
     }
 
+    /** То же, но с мягким градиентом colors (сверху-слева → снизу-справа). */
+    public static Drawable clickableGradient(Context context, float radiusDp, int[] colors,
+                                             int strokeColor, int rippleColor) {
+        GradientDrawable content = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR, colors);
+        content.setCornerRadius(dp(context, radiusDp));
+        content.setStroke(dp(context, 1), strokeColor);
+        GradientDrawable mask = rounded(context, radiusDp, Color.WHITE, 0, 0);
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, mask);
+    }
+
     public static GradientDrawable pill(Context context, int fill, int textColor) {
         return rounded(context, 100f, fill, 0, 0);
     }

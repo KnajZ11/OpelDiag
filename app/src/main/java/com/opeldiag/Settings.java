@@ -32,6 +32,8 @@ public final class Settings {
     private static final String KEY_CALIB_FUEL = "calib_fuel_l";
     private static final String KEY_CALIB_SHOWN = "calib_shown_l100";
     private static final String KEY_CALIB_CITY = "calib_mode_city";
+    private static final String KEY_GRAPH_VISIBLE = "graph_visible";
+    private static final String KEY_GRAPH_WINDOW = "graph_window_sec";
     private static final String KEY_DEMO = "demo_mode";
     private static final String KEY_ODO_START = "odo_start_km";
     private static final String KEY_ODO_LAST = "odo_last_km";
@@ -122,6 +124,36 @@ public final class Settings {
 
     public static double factorHighway(Context context) {
         return readDouble(context, KEY_FACTOR_HIGHWAY, legacyFactor(context), 0.2, 3.0);
+    }
+
+    /** Сохранить одну поправку сразу после расчёта (вторая не трогается). */
+    public static void saveFactorCity(Context context, double factor) {
+        prefs(context).edit().putFloat(KEY_FACTOR_CITY,
+                (float) clamp(factor, 0.2, 3.0)).apply();
+    }
+
+    public static void saveFactorHighway(Context context, double factor) {
+        prefs(context).edit().putFloat(KEY_FACTOR_HIGHWAY,
+                (float) clamp(factor, 0.2, 3.0)).apply();
+    }
+
+    /** Выбранные серии графика (имена Sensor через запятую); null — не сохраняли. */
+    public static String graphVisible(Context context) {
+        return prefs(context).getString(KEY_GRAPH_VISIBLE, null);
+    }
+
+    public static void saveGraphVisible(Context context, String visible) {
+        prefs(context).edit().putString(KEY_GRAPH_VISIBLE, visible == null ? "" : visible).apply();
+    }
+
+    public static int graphWindowSec(Context context) {
+        return readInt(context, KEY_GRAPH_WINDOW, 30, 10, 60);
+    }
+
+    public static void saveGraphWindowSec(Context context, int seconds) {
+        if (seconds == 10 || seconds == 30 || seconds == 60) {
+            prefs(context).edit().putInt(KEY_GRAPH_WINDOW, seconds).apply();
+        }
     }
 
     public static double price(Context context) {

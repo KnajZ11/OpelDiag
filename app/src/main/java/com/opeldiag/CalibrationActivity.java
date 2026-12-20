@@ -491,6 +491,11 @@ public class CalibrationActivity extends BaseActivity {
         }
         double rawFactor = currentFactor * actual / shown;
         targetField.setText(String.format(Locale.US, "%.2f", newFactor));
+        if (calibrateCity) {
+            Settings.saveFactorCity(this, newFactor);
+        } else {
+            Settings.saveFactorHighway(this, newFactor);
+        }
         String mode = calibrateCity ? "город" : "трасса";
         StringBuilder message = new StringBuilder();
         message.append(String.format(Locale.US,
@@ -503,13 +508,13 @@ public class CalibrationActivity extends BaseActivity {
             message.append(String.format(Locale.US, "\nОграничена диапазоном %.2f–%.2f",
                     FuelCalibration.MIN_FACTOR, FuelCalibration.MAX_FACTOR));
         }
-        message.append("\nНажми «Сохранить калибровку» внизу.");
+        message.append("\nПоправка «" + mode + "» сохранена.");
         calcResultView.setText(message.toString());
         calcResultView.setVisibility(View.VISIBLE);
         persistCalibrationInputs();
         AppLog.i("calibration", "поправка " + mode + " " + currentFactor
                 + " -> " + newFactor + ", факт " + actual + ", показано " + shown);
-        Toast.makeText(this, "Поправка «" + mode + "» пересчитана", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Поправка «" + mode + "» сохранена", Toast.LENGTH_SHORT).show();
     }
 
     private double lastKnownDistanceKm() {

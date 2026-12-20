@@ -27,7 +27,7 @@ import java.util.Set;
 public class GraphActivity extends BaseActivity {
 
     private final Map<Sensor, LineChartView.Series> allSeries = new EnumMap<>(Sensor.class);
-    private final Set<Sensor> visible = EnumSet.of(Sensor.RPM, Sensor.SPEED, Sensor.MAP);
+    private final Set<Sensor> visible = EnumSet.noneOf(Sensor.class);
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable noDataCheck = new Runnable() {
         @Override
@@ -53,11 +53,44 @@ public class GraphActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        loadGraphSelection();
         setTitle("Графики");
         setContentView(buildLayout());
         startMs = System.currentTimeMillis();
         lastTimeMs = startMs;
         resetSeries();
+    }
+
+    private void loadGraphSelection() {
+        visible.clear();
+        String saved = Settings.graphVisible(this);
+        if (saved == null) {
+            visible.add(Sensor.RPM);
+            visible.add(Sensor.SPEED);
+            visible.add(Sensor.MAP);
+        } else if (!saved.trim().isEmpty()) {
+            for (String name : saved.split(",")) {
+                try {
+                    visible.add(Sensor.valueOf(name.trim()));
+                } catch (IllegalArgumentException ignored) {
+                    // неизвестное имя из старой версии пропускаем
+                }
+            }
+        }
+        windowSec = Settings.graphWindowSec(this);
+    }
+
+    private void saveGraphSelection() {
+        StringBuilder text = new StringBuilder();
+        for (Sensor sensor : Sensor.values()) {
+            if (visible.contains(sensor)) {
+                if (text.length() > 0) {
+                    text.append(',');
+                }
+                text.append(sensor.name());
+            }
+        }
+        Settings.saveGraphVisible(this, text.toString());
     }
 
     private LinearLayout buildLayout() {
@@ -99,6 +132,7 @@ public class GraphActivity extends BaseActivity {
                 } else {
                     visible.remove(sensor);
                 }
+                saveGraphSelection();
                 updateChart();
             });
             checks.addView(box);
@@ -130,6 +164,7 @@ public class GraphActivity extends BaseActivity {
 
     private void setWindow(int seconds) {
         windowSec = seconds;
+        Settings.saveGraphWindowSec(this, seconds);
         updateChart();
     }
 
