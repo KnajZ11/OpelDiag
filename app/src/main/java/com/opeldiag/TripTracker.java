@@ -114,6 +114,27 @@ public final class TripTracker {
         }
     }
 
+    /**
+     * После смены поправки пересчитывает накопленный расход приложения для
+     * этого режима: среднее поездки становится равно откалиброванному.
+     */
+    public void applyFactorRatio(boolean city, double ratio) {
+        if (Double.isNaN(ratio) || ratio <= 0.0) {
+            return;
+        }
+        synchronized (lock) {
+            if (city) {
+                double before = cityFuelL;
+                cityFuelL *= ratio;
+                fuelL += (ratio - 1.0) * before;
+            } else {
+                double before = highwayFuelL;
+                highwayFuelL *= ratio;
+                fuelL += (ratio - 1.0) * before;
+            }
+        }
+    }
+
     public double highwayAvgConsumption() {
         synchronized (lock) {
             return highwayDistanceKm > 0.05 ? highwayFuelL / highwayDistanceKm * 100.0 : Double.NaN;
