@@ -99,10 +99,11 @@ public class VinActivity extends BaseActivity {
         content.addView(card, Ui.matchWrap());
 
         TextView note = Ui.text(this,
-                "VIN запрашивается автоматически один раз при первом успешном подключении к машине: "
-                        + "стандартный OBD-запрос 09 02, Opel KWP2000 для него не нужен. "
-                        + "Если блок отвечает NO DATA, поле остаётся пустым — VIN можно ввести вручную. "
-                        + "Когда заработает Opel KWP2000, VIN снимут запросом 1A 90 при пробе связи.",
+                "VIN читается с блока автоматически один раз при первом подключении стандартным "
+                        + "OBD-запросом 09 02. Если блок отвечает NO DATA (обычно на Bosch EDC15M), "
+                        + "кнопка «Прочитать с блока» дополнительно пробует Opel KWP2000: быстрая "
+                        + "инициализация ATSP5 + ATFI и запрос 1A 90 по адресам двигателя 0x11, 0x10, "
+                        + "0x12, 0x13, 0x15, 0x17. Если и KWP не отвечает, VIN можно ввести вручную.",
                 11.5f, Ui.MUTED);
         note.setLineSpacing(Ui.dp(this, 2), 1f);
         note.setPadding(Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 4), 0);
@@ -201,8 +202,9 @@ public class VinActivity extends BaseActivity {
                     dialog.dismiss();
                     refresh();
                     statusView.setTextColor(Ui.MUTED);
-                    statusView.setText("VIN сохранён вручную. При первом успешном подключении "
-                            + "сканер попробует подтвердить его запросом 09 02.");
+                    statusView.setText("VIN сохранён вручную. При подключении сканер попробует "
+                            + "подтвердить его запросом 09 02; кнопка «Прочитать с блока» "
+                            + "дополнительно пробует Opel KWP2000 (1A 90).");
                 }));
         dialog.show();
     }
@@ -233,6 +235,8 @@ public class VinActivity extends BaseActivity {
         current.execute(() -> {
             String message;
             boolean ok = false;
+            boolean triedKwp = false;
+            StringBuilder detail = new StringBuilder();
             try {
                 if (!current.prepareObd(false)) {
                     message = "Нет связи: блок не ответил на 0100.";
@@ -242,13 +246,22 @@ public class VinActivity extends BaseActivity {
                     String vin = Obd.vin(raw);
                     if (Obd.isValidVin(vin)) {
                         Settings.saveVin(this, vin, Settings.VIN_SOURCE_OBD);
-                        message = "VIN прочитан с блока.";
+                        message = "VIN прочитан с блока (стандартный OBD 09 02).";
                         ok = true;
                     } else {
-                        message = "Блок не отдал VIN по 09 02 (" + printable(raw) + "). "
-                                + "Стандартный OBD его не отдаёт, значение осталось прежним. "
-                                + "После запуска Opel KWP2000 попробуем 1A 90.";
                         AppLog.i("vin", "ручное 09 02 без VIN: " + printable(raw));
+                        statusMessage("09 02 → " + printable(raw) + ". Пробую Opel KWP2000 (ATSP5 + ATFI, 1A 90)…");
+                        triedKwp = true;
+                        String kwpVin = current.readVinKwp(detail);
+                        AppLog.i("vin", "KWP подробно: " + detail.toString().replace("\n", " | "));
+                        if (Obd.isValidVin(kwpVin)) {
+                            Settings.saveVin(this, kwpVin, Settings.VIN_SOURCE_KWP);
+                            message = "VIN прочитан с блока (Opel KWP2000, 1A 90).";
+                            ok = true;
+                        } else {
+                            message = "VIN не получен. 09 02 → " + printable(raw) + "\n"
+                                    + detail.toString().trim();
+                        }
                     }
                 }
             } catch (IOException e) {
@@ -257,6 +270,19 @@ public class VinActivity extends BaseActivity {
             } catch (RuntimeException e) {
                 message = "Сбой чтения: " + e.getMessage();
                 AppLog.e("vin", "экран VIN: сбой", e);
+            } finally {
+                if (triedKwp) {
+                    try {
+                        current.setTimeout(15000);
+                        current.resetAdapter();
+                        boolean restored = current.prepareObd(false);
+                        AppLog.i("vin", restored
+                                ? "после KWP адаптер снова в стандартном OBD"
+                                : "после KWP адаптер не восстановлен");
+                    } catch (IOException e) {
+                        AppLog.w("vin", "восстановление OBD после KWP: " + e.getMessage());
+                    }
+                }
             }
             final String finalMessage = message;
             final boolean finalOk = ok;
@@ -275,6 +301,15 @@ public class VinActivity extends BaseActivity {
                     statusView.setText(finalMessage);
                 }
             });
+        });
+    }
+
+    private void statusMessage(String text) {
+        runOnUiThread(() -> {
+            if (statusView != null) {
+                statusView.setTextColor(Ui.MUTED);
+                statusView.setText(text);
+            }
         });
     }
 

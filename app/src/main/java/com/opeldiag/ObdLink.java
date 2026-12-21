@@ -47,6 +47,7 @@ public class ObdLink {
     private static final int OBD_TIMEOUT_MS = 15000;
     private static final int POLL_TIMEOUT_MS = 5000;
     private static final int QUICK_CHECK_MS = 2500;
+    private static final int KWP_TIMEOUT_MS = 6000;
     private static final int DEMO_PERIOD_MS = 350;
 
     private final Context context;
@@ -449,6 +450,57 @@ public class ObdLink {
         } catch (RuntimeException e) {
             AppLog.w("vin", "авто 09 02 сбой: " + e.getMessage());
         }
+    }
+
+    /**
+     * Чтение VIN по Opel KWP2000 (ISO 14230-4, быстрая инициализация).
+     * Последовательность проверена на Opel Corsa C с ELM327: ATSP5 + ATH1,
+     * ATSH 81 &lt;адрес&gt; F1, ATFI, затем заголовок с длиной данных
+     * ATSH 82 &lt;адрес&gt; F1 и запрос 1A 90 (ReadDataByLocalIdentifier).
+     * Адреса двигателя 0x10-0x17: у дизелей Opel чаще 0x11, у бензиновых 0x10.
+     *
+     * @param detail сюда пишется краткий ход попыток для журнала и экрана
+     * @return VIN или пустая строка
+     */
+    public String readVinKwp(StringBuilder detail) throws IOException {
+        elm.setTimeout(KWP_TIMEOUT_MS);
+        int[] addresses = {0x11, 0x10, 0x12, 0x13, 0x15, 0x17};
+        for (int addr : addresses) {
+            StringBuilder line = new StringBuilder(String.format(Locale.US, "0x%02X: ", addr));
+            sendQuiet("ATSP5");
+            sendQuiet("ATE0");
+            sendQuiet("ATH1");
+            sendQuiet("ATL0");
+            sendQuiet(String.format(Locale.US, "ATSH 81 %02X F1", addr));
+            String init = sendQuiet("ATFI");
+            line.append("ATFI ").append(brief(init));
+            if (!init.toUpperCase(Locale.US).contains("OK")) {
+                detail.append(line).append('\n');
+                AppLog.i("vin", "KWP " + line);
+                continue;
+            }
+            sendQuiet(String.format(Locale.US, "ATSH 82 %02X F1", addr));
+            String raw = sendQuiet("1A90");
+            line.append("; 1A 90 ").append(brief(raw));
+            detail.append(line).append('\n');
+            AppLog.i("vin", "KWP " + line);
+            String vin = Obd.vinFromKwp(raw);
+            if (Obd.isValidVin(vin)) {
+                return vin;
+            }
+        }
+        return "";
+    }
+
+    private static String brief(String raw) {
+        if (raw == null) {
+            return "(пусто)";
+        }
+        String text = raw.replace('\r', ' ').replace('\n', ' ').replaceAll("\\s+", " ").trim();
+        if (text.isEmpty()) {
+            return "(пусто)";
+        }
+        return text.length() > 90 ? text.substring(0, 90) + "…" : text;
     }
 
     /** Ответ адаптера считается живым, только если это не NO DATA и не ошибка. */

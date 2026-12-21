@@ -182,8 +182,9 @@ public class TripActivity extends BaseActivity {
         odoCard.setBackground(Ui.card(this, 16, Ui.SURFACE, Ui.STROKE));
 
         TextView odoHint = Ui.text(this,
-                "Введи пробег с одометра. При «Сбросить поездку» или «Начать поездку» он станет "
-                        + "стартом замера; разница покажет фактический путь для калибровки.",
+                "Одометр через стандартный OBD не читается: введи стартовый пробег с панели "
+                        + "приборов и нажми «Запомнить пробег» (или «Сбросить поездку» / «Начать поездку»). "
+                        + "Строка «Сейчас» дальше растёт сама по пути, который считается по скорости (PID 0D).",
                 11.5f, Ui.MUTED);
         odoHint.setLineSpacing(Ui.dp(this, 2), 1f);
         odoCard.addView(odoHint, Ui.matchWrap());
@@ -318,28 +319,25 @@ public class TripActivity extends BaseActivity {
             return;
         }
         double start = Settings.odoStartKm(this);
-        double current = parseOdoField();
+        double typed = parseOdoField();
+        double liveKm = TripTracker.get().distanceKm();
+        double base = start >= 0 ? start : typed;
         StringBuilder text = new StringBuilder();
-        if (start >= 0) {
-            text.append("Старт: ").append(formatOdo(start)).append(" км");
+        if (base >= 0) {
+            text.append("Старт: ").append(formatOdo(base)).append(" км");
         } else {
-            text.append("Старт не задан: введи пробег и нажми «Сбросить поездку» или «Начать поездку»");
+            text.append("Старт не задан: введи пробег и нажми «Запомнить пробег», «Сбросить поездку» "
+                    + "или «Начать поездку»");
         }
-        if (current >= 0) {
-            text.append("\nСейчас: ").append(formatOdo(current)).append(" км");
-            if (start >= 0) {
-                double diff = current - start;
-                if (diff >= 0) {
-                    text.append("\nПройдено по одометру: ")
-                            .append(String.format(Locale.US, "%.1f", diff)).append(" км");
-                } else {
-                    text.append("\nСейчас меньше старта — проверь пробег");
-                }
-            }
+        if (base >= 0) {
+            text.append("\nСейчас: ").append(formatOdo(base + liveKm)).append(" км");
         }
         text.append("\nПройдено по сканеру (PID 0D): ")
-                .append(String.format(Locale.US, "%.1f", TripTracker.get().distanceKm()))
+                .append(String.format(Locale.US, "%.1f", liveKm))
                 .append(" км");
+        if (typed >= 0 && start >= 0 && Math.abs(typed - start) >= 0.05) {
+            text.append("\nВ поле другое значение: ").append(formatOdo(typed)).append(" км");
+        }
         odoInfo.setText(text.toString());
     }
 
@@ -430,8 +428,12 @@ public class TripActivity extends BaseActivity {
             return;
         }
         Settings.saveOdoLast(this, odo);
+        if (!TripTracker.get().isRecording()) {
+            Settings.saveOdoStart(this, odo);
+            TripTracker.get().resetTrip(getApplicationContext());
+        }
         updateOdoUi();
-        Toast.makeText(this, "Пробег сохранён", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Пробег сохранён как старт", Toast.LENGTH_SHORT).show();
     }
 
     private void requestScannerOdometer() {
