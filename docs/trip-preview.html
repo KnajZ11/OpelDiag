@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpelDiag 0.18 — вкладка «Поездка» (превью)</title>
+<title>OpelDiag 0.42 — вкладка «Поездка» (превью)</title>
 <style>
   :root{
     --bg:#080c11; --surface:#111820; --high:#18222d; --stroke:#263543;
@@ -11,9 +11,9 @@
     --warn:#ffb84d; --danger:#ff6363; --danger-text:#ffcdcd; --on-accent:#041a1f;
   }
   *{box-sizing:border-box}
-  html,body{margin:0;height:100%;background:#04070a;color:var(--text);
+  html,body{margin:0;min-height:100%;background:#04070a;color:var(--text);
     font-family:Roboto,"Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased}
-  .screen{max-width:360px;height:100vh;margin:0 auto;background:var(--bg);
+  .screen{width:411px;height:840px;margin:0 auto;background:var(--bg);
     display:flex;flex-direction:column;overflow:hidden;box-shadow:0 0 0 1px #16202b}
   .appbar{height:54px;flex:none;display:flex;align-items:center;padding:0 12px 0 8px;
     border-bottom:1px solid var(--stroke);background:var(--bg);gap:10px}
@@ -24,7 +24,7 @@
     scrollbar-width:thin;scrollbar-color:#3a4d5f #0b1118}
   .scrollarea::-webkit-scrollbar{width:5px}
   .scrollarea::-webkit-scrollbar-thumb{background:#3a4d5f;border-radius:3px}
-  .panel-wrap{width:100%;height:calc(100vh - 60px);min-height:420px}
+  .panel-wrap{width:100%;height:777px}
   svg#panel{width:100%;height:100%;display:block}
   .status{font-size:12px;font-weight:500;color:var(--muted);padding:9px 4px 4px}
   .row{display:flex;gap:8px;margin-top:4px}
@@ -42,8 +42,8 @@
   .input{margin-top:8px;background:var(--high);border:1px solid var(--stroke);border-radius:12px;
     padding:10px 12px;font-size:15px;color:var(--muted)}
   .note{font-size:10.5px;color:#657687;line-height:1.45;padding:14px 4px 8px;text-align:center}
-  .svg-lbl{fill:var(--muted);font-family:Roboto,"Segoe UI",Arial,sans-serif;font-weight:500;font-size:8.5px}
-  .svg-unit{fill:var(--muted);font-family:Roboto,"Segoe UI",Arial,sans-serif;font-weight:500;font-size:8.5px;text-anchor:middle}
+  .svg-lbl{fill:var(--muted);font-family:Roboto,"Segoe UI",Arial,sans-serif;font-weight:500}
+  .svg-unit{fill:var(--muted);font-family:Roboto,"Segoe UI",Arial,sans-serif;font-weight:500;text-anchor:middle}
   .svg-val{fill:var(--text);font-family:"Roboto Condensed","Arial Narrow",Arial,sans-serif;font-weight:700}
   .svg-big{fill:var(--text);font-family:"Roboto Condensed","Arial Narrow",Arial,sans-serif;font-weight:700}
   .svg-left{text-anchor:start}
@@ -52,9 +52,9 @@
 </head>
 <body>
 <div class="screen">
-  <div class="appbar"><span class="bar"></span><span class="title">OpelDiag 0.18 · Omega B 2.2 DTI</span></div>
+  <div class="appbar"><span class="bar"></span><span class="title">OpelDiag 0.42 · Omega B 2.2 DTI</span></div>
   <div class="scrollarea">
-    <div class="panel-wrap"><svg id="panel" viewBox="0 0 336 500" preserveAspectRatio="none" role="img" aria-label="Приборная панель поездки"></svg></div>
+    <div class="panel-wrap"><svg id="panel" viewBox="0 0 387 777" preserveAspectRatio="none" role="img" aria-label="Приборная панель поездки"></svg></div>
     <div class="status">опрос идёт • запись поездки • 23:42:10</div>
     <div class="row">
       <div class="btn danger">Завершить поездку</div>
@@ -88,9 +88,12 @@
   const svg = document.getElementById("panel");
   const wrap = document.querySelector(".panel-wrap");
   const C = {surface:"#111820", text:"#f1f6fa", muted:"#8da0b1", accent:"#00e0f5", good:"#58eb9e", warn:"#ffb84d", danger:"#ff6363", dangerText:"#ffcdcd", track:"#202e3b", tick:"#40566a", stroke:"#263543", grid:"#23313e"};
+  const canvas = document.createElement("canvas");
+  const mctx = canvas.getContext("2d");
+
   function render(){
-    const W = 336;
-    const H = Math.max(420, W * wrap.clientHeight / Math.max(1, wrap.clientWidth));
+    const W = wrap.clientWidth || 387;
+    const H = Math.max(420, wrap.clientHeight || 777);
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
     while(svg.firstChild) svg.removeChild(svg.firstChild);
     function el(tag, attrs, text){
@@ -111,9 +114,22 @@
       if(opacity !== undefined) attrs.opacity = opacity;
       return el("path", attrs);
     }
-    function txt(x,y,text,cls,extra){
+    function measure(text, size, bold){
+      mctx.font = (bold ? "700 " : "500 ") + size + "px " + (bold ? '"Roboto Condensed","Arial Narrow",Arial,sans-serif' : 'Roboto,"Segoe UI",Arial,sans-serif');
+      return mctx.measureText(text).width;
+    }
+    function fitSize(text, size, maxWidth, bold){
+      const w = measure(text, size, bold);
+      return (w > maxWidth && w > 0) ? Math.max(4, size * maxWidth / w) : size;
+    }
+    function txt(x,y,text,cls,extra,size,maxWidth){
       const a = {x:x, y:y, class:cls || "svg-lbl", "text-anchor":"middle"};
+      if(size !== undefined) a["font-size"] = size + "px";
       if(extra) Object.assign(a, extra);
+      if(maxWidth !== undefined && size !== undefined){
+        const bold = cls && (cls.indexOf("svg-val") >= 0 || cls.indexOf("svg-big") >= 0);
+        a["font-size"] = fitSize(text, size, maxWidth, bold) + "px";
+      }
       return el("text", a, text);
     }
 
@@ -126,91 +142,138 @@
     grad.appendChild(s1); grad.appendChild(s2); defs.appendChild(grad);
     el("rect", {x:0.5,y:0.5,width:W-1,height:H-1,rx:22, fill:"url(#panelGrad)", stroke:C.stroke, "stroke-width":1});
 
-    txt(18,21,"OPELDIAG · ПОЕЗДКА","svg-lbl svg-left");
-    el("circle", {cx:W-98, cy:17, r:3.3, fill:C.danger});
-    txt(W-90,20,"ЗАПИСЬ ИДЁТ","svg-lbl svg-left", {fill:C.dangerText});
+    const S = Math.max(1, Math.min(1.35, H / 560));
+    const footerH = 46 * S;
+    const footerTop = H - footerH;
+    const cardH = 128 * S;
+    const cardBottom = footerTop - 8 * S;
+    const cardTop = cardBottom - cardH;
+    const mainTop = 32 * S;
+    const mainBottom = cardTop - 8 * S;
+    const mainH = Math.max(120, mainBottom - mainTop);
 
-    function arcGauge(cx, cy, r, titleY, title, value, unit, frac, color, redFrom, valueColor){
-      arc(cx, cy, r, 135, 405, C.track, 7);
-      if(redFrom != null) arc(cx, cy, r, 135+270*redFrom, 405, C.danger, 3.8, .4);
+    // Верхняя строка
+    const stripBase = 21.5 * S;
+    txt(18, stripBase, "OPELDIAG · ПОЕЗДКА", "svg-lbl svg-left", null, 8.6 * S);
+    const recText = "ЗАПИСЬ ИДЁТ";
+    const recSize = 8.6 * S;
+    const recW = measure(recText, recSize, false);
+    const recRight = W - 16;
+    el("circle", {cx: recRight - recW - 8 * S, cy: stripBase - 2.7 * S, r: 3.1 * S, fill: C.danger});
+    txt(recRight, stripBase, recText, "svg-lbl svg-right", {fill:C.dangerText}, recSize);
+
+    function topGauge(cx, cy, r, titleY, title, value, unit, frac, color, redFrom, valueColor){
+      const sw = 7 * S;
+      arc(cx, cy, r, 135, 405, C.track, sw);
+      if(redFrom != null) arc(cx, cy, r, 135+270*redFrom, 405, C.danger, sw * 0.55, .4);
       if(frac > 0.002){
-        arc(cx, cy, r, 135, 135+270*frac, color, 12, .16);
-        arc(cx, cy, r, 135, 135+270*frac, color, 7);
+        arc(cx, cy, r, 135, 135+270*frac, color, sw + 5 * S, .16);
+        arc(cx, cy, r, 135, 135+270*frac, color, sw);
       }
-      txt(cx, titleY, title, "svg-lbl", {"font-size":"7.8px"});
-      txt(cx, cy+5, value, "svg-val", {"font-size":"20px", fill:valueColor || C.text});
-      txt(cx, cy+19, unit, "svg-unit");
+      txt(cx, titleY, title, "svg-lbl", null, 8.8 * S);
+      txt(cx, cy + r * 0.20, value, "svg-val", {fill:valueColor || C.text}, 22 * S);
+      txt(cx, cy + r * 0.55, unit, "svg-unit", null, 9.5 * S);
     }
-    const gCy = H*0.20, gR = Math.min(W*0.105, H*0.07), gTitle = H*0.10;
-    arcGauge(W*0.25, gCy, gR, gTitle, "ОБОРОТЫ", "1850", "об/мин", 1850/6000, C.accent, .75);
-    arcGauge(W*0.75, gCy, gR, gTitle, "ОХЛАЖДЕНИЕ", "88", "°C", (88-40)/80, C.good, .8125);
+    const cxL = W * 0.25, cxR = W * 0.75;
+    const rTop = Math.min(W * 0.105 * Math.min(S, 1.10), mainH * 0.15);
+    const topTitleY = mainTop + 6 * S;
+    const cyTop = topTitleY + 8 * S + rTop;
+    topGauge(cxL, cyTop, rTop, topTitleY, "ОБОРОТЫ", "1850", "об/мин", 1850/6000, C.accent, .75);
+    topGauge(cxR, cyTop, rTop, topTitleY, "ОХЛАЖДЕНИЕ", "88", "°C", (88-40)/80, C.good, .8125);
 
-    const cx = W/2, cy = H*0.48, r = Math.min(W*0.23, H*0.155);
-    arc(cx, cy, r, 135, 405, C.track, 10);
+    // Центральный диск и боковые показатели
+    const statsTop = cyTop + rTop + 10 * S;
+    const statsBottom = mainBottom;
+    const statsSpan = Math.max(60, statsBottom - statsTop);
+    const rSpeed = Math.min(W * 0.24, statsSpan * 0.47);
+    const cySpeed = (statsTop + statsBottom) / 2;
+    const scx = W / 2;
+    const mainStroke = 10 * S;
+    arc(scx, cySpeed, rSpeed, 135, 405, C.track, mainStroke);
     for(let i=0;i<=10;i++){
-      const a = pt(cx,cy,r-8,135+270*i/10), b = pt(cx,cy,r-3,135+270*i/10);
-      el("line", {x1:a[0].toFixed(2), y1:a[1].toFixed(2), x2:b[0].toFixed(2), y2:b[1].toFixed(2), stroke:C.tick, "stroke-width":1, "stroke-linecap":"round"});
+      const a = pt(scx,cySpeed,rSpeed-8*S,135+270*i/10), b = pt(scx,cySpeed,rSpeed-3*S,135+270*i/10);
+      el("line", {x1:a[0].toFixed(2), y1:a[1].toFixed(2), x2:b[0].toFixed(2), y2:b[1].toFixed(2), stroke:C.tick, "stroke-width":(1.2*S).toFixed(2), "stroke-linecap":"round"});
     }
-    arc(cx, cy, r, 135, 135+270*(74/200), C.accent, 15, .16);
-    arc(cx, cy, r, 135, 135+270*(74/200), C.accent, 10);
-    txt(cx, cy-r*0.56, "СКОРОСТЬ", "svg-lbl");
-    txt(cx, cy+r*0.20, "74", "svg-big", {"font-size": (r*0.76).toFixed(1)+"px"});
-    txt(cx, cy+r*0.40, "км/ч", "svg-unit", {"font-size":"9.5px"});
-    txt(cx, cy+r*0.63, "средняя 41.8 км/ч", "svg-lbl");
+    const speedFrac = 74/200;
+    arc(scx, cySpeed, rSpeed, 135, 135+270*speedFrac, C.accent, mainStroke + 5 * S, .16);
+    arc(scx, cySpeed, rSpeed, 135, 135+270*speedFrac, C.accent, mainStroke);
+    txt(scx, cySpeed-rSpeed*0.56, "СКОРОСТЬ", "svg-lbl", null, 8.5 * S);
+    txt(scx, cySpeed+rSpeed*0.20, "74", "svg-big", null, rSpeed*0.80);
+    txt(scx, cySpeed+rSpeed*0.40, "км/ч", "svg-unit", null, 9.5 * S);
+    txt(scx, cySpeed+rSpeed*0.63, "средняя 41.8 км/ч", "svg-lbl", null, 8.5 * S, rSpeed * 1.9);
 
-    function sideStat(cx, top, caption, value, unit, valueColor, barFrac){
-      txt(cx, top+8, caption, "svg-lbl", {"font-size":"7.6px"});
-      txt(cx, top+28, value, "svg-val", {"font-size":"20px", fill:valueColor || C.text});
-      txt(cx, top+40, unit, "svg-unit", {"font-size":"8px"});
+    const sideX = W * 0.15;
+    const sideRightLimit = W / 2 - rSpeed - 6 * S;
+    const sideMaxW = 2 * Math.max(30, Math.min(sideX - 12, sideRightLimit - sideX));
+    const rowH = statsSpan / 3;
+    const rowCenter = statsTop + rowH * 0.5;
+    function sideStat(cx, centerY, caption, value, unit, valueColor, barFrac){
+      const labelSize = Math.min(8.4 * S, sideMaxW * 0.5);
+      const valueSize = 21 * S;
+      const unitSize = 8.4 * S;
+      const valueBaseline = centerY + valueSize * 0.18;
+      const labelBaseline = valueBaseline - valueSize * 0.82 - 3 * S;
+      const unitBaseline = valueBaseline + unitSize + 2 * S;
+      txt(cx, labelBaseline, caption, "svg-lbl", null, labelSize, sideMaxW);
+      txt(cx, valueBaseline, value, "svg-val", {fill:valueColor || C.text}, valueSize, sideMaxW);
+      txt(cx, unitBaseline, unit, "svg-unit", null, unitSize, sideMaxW);
       if(barFrac != null){
-        const bw = 52, x = cx - bw/2, y = top + 46;
-        el("rect", {x:x, y:y, width:bw, height:2.8, rx:1.4, fill:C.track});
-        el("rect", {x:x, y:y, width:bw*Math.max(.03,barFrac), height:2.8, rx:1.4, fill:barFrac>0.8?C.warn:C.accent});
+        const bw = Math.min(56 * S, sideMaxW * 0.74);
+        const x = cx - bw/2, y = unitBaseline + 5 * S, bh = 3.2 * S;
+        el("rect", {x:x, y:y, width:bw, height:bh, rx:bh/2, fill:C.track});
+        el("rect", {x:x, y:y, width:bw*Math.max(.03,barFrac), height:bh, rx:bh/2, fill:barFrac>0.8?C.warn:C.accent});
       }
     }
-    const sTop = H*0.35, sStep = H*0.10, lx = W*0.145, rx = W*0.855;
-    sideStat(lx, sTop, "РАСХОД", "6.9", "л/100 км", C.accent);
-    sideStat(lx, sTop+sStep, "ТОПЛИВО", "3.42", "л");
-    sideStat(lx, sTop+sStep*2, "МГНОВ. РАСХОД", "5.8", "л/ч");
-    sideStat(rx, sTop, "НАПРЯЖЕНИЕ", "14.1", "В", C.good);
-    sideStat(rx, sTop+sStep, "ВОЗДУХ", "24", "°C");
-    sideStat(rx, sTop+sStep*2, "НАГРУЗКА", "38", "%", C.text, 0.38);
+    sideStat(sideX, rowCenter, "РАСХОД", "6.9", "л/100 км", C.accent);
+    sideStat(sideX, rowCenter + rowH, "ТОПЛИВО", "3.42", "л");
+    sideStat(sideX, rowCenter + rowH * 2, "МГНОВ. РАСХОД", "5.8", "л/ч");
+    const rightX = W - sideX;
+    sideStat(rightX, rowCenter, "НАПРЯЖЕНИЕ", "14.1", "В", C.good);
+    sideStat(rightX, rowCenter + rowH, "ВОЗДУХ", "24", "°C");
+    sideStat(rightX, rowCenter + rowH * 2, "НАГРУЗКА", "38", "%", C.text, 0.38);
 
-    const cLeft = 14, cRight = W-14, cTop = H*0.65, cBottom = H*0.905;
-    el("rect", {x:cLeft, y:cTop, width:cRight-cLeft, height:cBottom-cTop, rx:14, fill:"#0d151d", stroke:C.stroke, "stroke-width":1});
-    txt(cLeft+12, cTop+13, "ТЯГА · ДРОССЕЛЬ И НАДДУВ", "svg-lbl svg-left", {"font-size":"7.6px"});
-    const x1b = cLeft+8, x2b = cRight-8;
+    // Карточка тяги
+    const cLeft = 14, cRight = W - 14;
+    el("rect", {x:cLeft, y:cardTop, width:cRight-cLeft, height:cardBottom-cardTop, rx:14, fill:"#0d151d", stroke:C.stroke, "stroke-width":1});
+    txt(cLeft + 12, cardTop + 14 * S, "ТЯГА · ДРОССЕЛЬ И НАДДУВ", "svg-lbl svg-left", null, 7.8 * S);
+    const x1b = cLeft + 8, x2b = cRight - 8;
     function barRow(labelY, label, value, frac, color, dangerFrom){
-      txt(x1b, labelY, label, "svg-lbl svg-left", {"font-size":"8.4px"});
-      txt(x2b, labelY, value, "svg-val", {"font-size":"9.5px", "text-anchor":"end"});
-      const y = labelY + 6, h = 8;
-      el("rect", {x:x1b, y:y, width:x2b-x1b, height:h, rx:4, fill:C.track});
+      txt(x1b, labelY, label, "svg-lbl svg-left", null, 8.6 * S);
+      txt(x2b, labelY, value, "svg-val", {"text-anchor":"end"}, 9.8 * S);
+      const y = labelY + 6 * S, h = 8 * S, br = 4 * S;
+      el("rect", {x:x1b, y:y, width:x2b-x1b, height:h, rx:br, fill:C.track});
       if(dangerFrom != null){
         const dx = x1b + (x2b-x1b)*dangerFrom;
-        el("rect", {x:dx, y:y, width:x2b-dx, height:h, rx:4, fill:C.danger, opacity:".33"});
+        el("rect", {x:dx, y:y, width:x2b-dx, height:h, rx:br, fill:C.danger, opacity:".33"});
       }
-      if(frac > 0.005) el("rect", {x:x1b, y:y, width:(x2b-x1b)*frac, height:h, rx:4, fill:color});
+      if(frac > 0.005) el("rect", {x:x1b, y:y, width:(x2b-x1b)*frac, height:h, rx:br, fill:color});
     }
-    barRow(cTop + 29, "ДРОССЕЛЬ", "18 %", 0.18, C.accent, null);
-    barRow(cTop + 52, "ВПУСК MAP", "112 кПа", 112/250, C.good, 220/250);
-    el("line", {x1:x1b, y1:cTop+70, x2:x2b, y2:cTop+70, stroke:"#1f2d3a", "stroke-width":1});
-    const gap = 5, tTop = cTop + 76, tH = 39, tW = (x2b - x1b - gap*2)/3;
+    barRow(cardTop + 32 * S, "ДРОССЕЛЬ", "18 %", 0.18, C.accent, null);
+    barRow(cardTop + 55 * S, "ВПУСК MAP", "112 кПа", 112/250, C.good, 220/250);
+    el("line", {x1:x1b, y1:cardTop+73*S, x2:x2b, y2:cardTop+73*S, stroke:"#1f2d3a", "stroke-width":1});
+    const gap = 5 * S, tTop = cardTop + 79 * S, tH = 39 * S, tW = (x2b - x1b - gap*2)/3;
     function gpsTile(x, caption, value, valColor, dotColor){
-      el("rect", {x:x, y:tTop, width:tW, height:tH, rx:9, fill:"#13212c", stroke:"#223543", "stroke-width":1});
-      el("circle", {cx:x+8, cy:tTop+10, r:1.9, fill:dotColor});
-      txt(x+13, tTop+12.5, caption, "svg-lbl", {"font-size":"6.8px", "text-anchor":"start", fill:C.muted});
-      txt(x+8, tTop+30, value, "svg-val", {"font-size":"12.5px", "text-anchor":"start", fill:valColor});
+      el("rect", {x:x, y:tTop, width:tW, height:tH, rx:9 * S, fill:"#13212c", stroke:"#223543", "stroke-width":1});
+      el("circle", {cx:x+8*S, cy:tTop+10*S, r:1.9*S, fill:dotColor});
+      txt(x+13*S, tTop+12.5*S, caption, "svg-lbl", {"text-anchor":"start", fill:C.muted}, 6.8 * S, Math.max(10, tW - 20 * S));
+      txt(x+8*S, tTop+30*S, value, "svg-val", {"text-anchor":"start", fill:valColor}, 12.5 * S, Math.max(10, tW - 16 * S));
     }
     gpsTile(x1b, "GPS", "71 км/ч", C.accent, C.accent);
     gpsTile(x1b + tW + gap, "ВЫСОТА", "145 м", C.text, C.good);
     gpsTile(x1b + (tW + gap)*2, "УКЛОН", "+2.1 %", C.good, C.good);
 
-    const left = 14, colW = (W-28)/4;
+    // Нижняя строка
+    const left = 14, colW = (W - 28) / 4;
+    const maxText = Math.max(20, colW - 4);
+    const labelSize = 8.8 * S;
+    const valueSize = 17.5 * S;
+    const labelBaseline = footerTop + footerH * 0.33;
+    const valueBaseline = footerTop + footerH * 0.87;
     const foot = [["ПУТЬ","128.4 км",C.accent],["ВСЕГО","2:14",C.text],["В ДВИЖ.","1:58",C.good],["СТОЯНКА","0:16",C.warn]];
     foot.forEach((f,i)=>{
       const fx = left + colW*(i+0.5);
-      txt(fx, H-32, f[0], "svg-lbl", {"font-size":"7.2px"});
-      txt(fx, H-16, f[1], "svg-val", {"font-size":"12.5px", fill:f[2]});
+      txt(fx, labelBaseline, f[0], "svg-lbl", null, labelSize, maxText);
+      txt(fx, valueBaseline, f[1], "svg-val", {fill:f[2]}, valueSize, maxText);
     });
   }
   render();

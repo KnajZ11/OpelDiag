@@ -149,43 +149,70 @@ public class DrivePanelView extends View {
         float liveThrottle = number(Sensor.THROTTLE, Double.NaN);
         float liveIntake = number(Sensor.INTAKE, Double.NaN);
 
-        drawTopStrip(canvas, w);
-        drawRpmGauge(canvas, w * 0.25f, h * 0.20f, Math.min(w * 0.105f, h * 0.07f),
-                liveRpm, h * 0.10f);
-        drawCoolantGauge(canvas, w * 0.75f, h * 0.20f, Math.min(w * 0.105f, h * 0.07f),
-                liveCoolant, h * 0.10f);
-        drawSpeedDial(canvas, w / 2f, h * 0.48f, Math.min(w * 0.23f, h * 0.155f),
-                liveSpeed);
+        // Единый масштаб под высоту панели: на высоком экране блоки крупнее,
+        // на компактном — базовый размер, без пустот между шкалами и подписью.
+        float s = Math.max(1f, Math.min(1.35f, h / 560f));
+        float footerH = 46f * s;
+        float footerTop = h - footerH;
+        float cardH = 128f * s;
+        float cardBottom = footerTop - 8f * s;
+        float cardTop = cardBottom - cardH;
+        float mainTop = 32f * s;
+        float mainBottom = cardTop - 8f * s;
+        float mainH = Math.max(120f, mainBottom - mainTop);
 
-        float sideTop = h * 0.35f;
-        float sideStep = h * 0.10f;
-        float leftX = w * 0.145f;
-        float rightX = w * 0.855f;
-        drawSideStat(canvas, leftX, sideTop, "РАСХОД",
+        drawTopStrip(canvas, w, s);
+
+        // Верхний ряд: обороты и охлаждение — шкалы компактнее, но цифры и
+        // подписи крупные; центральный диск скорости должен оставаться самым большим.
+        float cxL = w * 0.25f;
+        float cxR = w * 0.75f;
+        float rTop = Math.min(w * 0.105f * Math.min(s, 1.10f), mainH * 0.15f);
+        float topTitleY = mainTop + 6f * s;
+        float cyTop = topTitleY + 8f * s + rTop;
+        drawRpmGauge(canvas, cxL, cyTop, rTop, liveRpm, topTitleY, s);
+        drawCoolantGauge(canvas, cxR, cyTop, rTop, liveCoolant, topTitleY, s);
+
+        // Центр: скорость, по бокам — показатели, равномерно по всей высоте.
+        float statsTop = cyTop + rTop + 10f * s;
+        float statsBottom = mainBottom;
+        float statsSpan = Math.max(60f, statsBottom - statsTop);
+        float rSpeed = Math.min(w * 0.24f, statsSpan * 0.47f);
+        float cySpeed = (statsTop + statsBottom) / 2f;
+        drawSpeedDial(canvas, w / 2f, cySpeed, rSpeed, liveSpeed, s);
+
+        float sideX = w * 0.15f;
+        float sideRightLimit = w / 2f - rSpeed - 6f * s;
+        float sideMaxW = 2f * Math.max(30f, Math.min(sideX - 12f, sideRightLimit - sideX));
+        float rowH = statsSpan / 3f;
+        float rowCenter = statsTop + rowH * 0.5f;
+        drawSideStat(canvas, sideX, rowCenter, "РАСХОД",
                 Double.isNaN(avgCons) ? "—" : String.format(Locale.US, "%.1f", avgCons),
-                "л/100 км", Ui.ACCENT, -1f);
-        drawSideStat(canvas, leftX, sideTop + sideStep, "ТОПЛИВО",
-                String.format(Locale.US, "%.2f", fuelL), "л", Ui.TEXT, -1f);
+                "л/100 км", Ui.ACCENT, -1f, s, sideMaxW);
+        drawSideStat(canvas, sideX, rowCenter + rowH, "ТОПЛИВО",
+                String.format(Locale.US, "%.2f", fuelL), "л", Ui.TEXT, -1f, s, sideMaxW);
         boolean moving = liveSpeed > 5f && !Double.isNaN(instantCons);
-        drawSideStat(canvas, leftX, sideTop + sideStep * 2f, "МГНОВ. РАСХОД",
+        drawSideStat(canvas, sideX, rowCenter + rowH * 2f, "МГНОВ. РАСХОД",
                 moving ? String.format(Locale.US, "%.1f", instantCons)
                         : String.format(Locale.US, "%.1f", instantLph),
-                moving ? "л/100 км" : "л/ч", Ui.TEXT, -1f);
+                moving ? "л/100 км" : "л/ч", Ui.TEXT, -1f, s, sideMaxW);
 
         boolean vAlert = !Double.isNaN(liveVoltage) && Alerts.isCritical(Sensor.VOLTAGE, liveVoltage);
-        drawSideStat(canvas, rightX, sideTop, "НАПРЯЖЕНИЕ",
+        float rightX = w - sideX;
+        drawSideStat(canvas, rightX, rowCenter, "НАПРЯЖЕНИЕ",
                 fmtOrDash(liveVoltage, "%.1f"), "В",
-                vAlert ? Ui.DANGER_TEXT : Ui.GOOD, -1f);
-        drawSideStat(canvas, rightX, sideTop + sideStep, "ВОЗДУХ",
+                vAlert ? Ui.DANGER_TEXT : Ui.GOOD, -1f, s, sideMaxW);
+        drawSideStat(canvas, rightX, rowCenter + rowH, "ВОЗДУХ",
                 fmtOrDash(liveIntake, "%.0f"), "°C",
-                liveIntake >= Alerts.INTAKE_MAX ? Ui.DANGER_TEXT : Ui.TEXT, -1f);
-        drawSideStat(canvas, rightX, sideTop + sideStep * 2f, "НАГРУЗКА",
+                liveIntake >= Alerts.INTAKE_MAX ? Ui.DANGER_TEXT : Ui.TEXT, -1f, s, sideMaxW);
+        drawSideStat(canvas, rightX, rowCenter + rowH * 2f, "НАГРУЗКА",
                 fmtOrDash(liveLoad, "%.0f"), "%",
                 liveLoad >= 95 ? Ui.WARN : Ui.TEXT,
-                Double.isNaN(liveLoad) ? -1f : (float) Math.max(0, Math.min(1, liveLoad / 100.0)));
+                Double.isNaN(liveLoad) ? -1f : (float) Math.max(0, Math.min(1, liveLoad / 100.0)),
+                s, sideMaxW);
 
-        drawThrottleBoost(canvas, w, h, liveThrottle, liveMap);
-        drawFooter(canvas, w, h);
+        drawThrottleBoost(canvas, w, cardTop, cardBottom, liveThrottle, liveMap, s);
+        drawFooter(canvas, w, h, s, footerH);
         canvas.restore();
     }
 
@@ -204,47 +231,52 @@ public class DrivePanelView extends View {
         return String.format(Locale.US, pattern, value);
     }
 
-    private void drawTopStrip(Canvas canvas, float w) {
+    private void drawTopStrip(Canvas canvas, float w, float s) {
+        float baseline = 21.5f * s;
         labelPaint.setTextAlign(Paint.Align.LEFT);
-        labelPaint.setTextSize(8.5f);
+        labelPaint.setTextSize(8.6f * s);
         labelPaint.setColor(Ui.MUTED);
-        canvas.drawText("OPELDIAG · ПОЕЗДКА", 18, 21, labelPaint);
+        canvas.drawText("OPELDIAG · ПОЕЗДКА", 18, baseline, labelPaint);
+        labelPaint.setTextAlign(Paint.Align.RIGHT);
+        String rec = recording ? "ЗАПИСЬ ИДЁТ" : "ЗАПИСЬ ВЫКЛ";
+        float rightX = w - 16f;
+        float textWidth = labelPaint.measureText(rec);
         if (recording) {
             dotPaint.setColor(Ui.DANGER);
-            canvas.drawCircle(w - 98, 17, 3.3f, dotPaint);
             labelPaint.setColor(Ui.DANGER_TEXT);
-            canvas.drawText("ЗАПИСЬ ИДЁТ", w - 90, 20, labelPaint);
         } else {
             dotPaint.setColor(Ui.MUTED);
-            canvas.drawCircle(w - 86, 17, 3.0f, dotPaint);
             labelPaint.setColor(Ui.MUTED);
-            canvas.drawText("ЗАПИСЬ ВЫКЛ", w - 78, 20, labelPaint);
         }
+        canvas.drawCircle(rightX - textWidth - 8f * s, baseline - 2.7f * s, 3.1f * s, dotPaint);
+        canvas.drawText(rec, rightX, baseline, labelPaint);
         labelPaint.setTextAlign(Paint.Align.CENTER);
     }
 
     private void drawRpmGauge(Canvas canvas, float cx, float cy, float r, float rpm,
-                              float titleY) {
-        drawArcBase(canvas, cx, cy, r, 7f);
-        drawArcZone(canvas, cx, cy, r, 7f, 0.75f, 1f, Ui.DANGER);
+                              float titleY, float s) {
+        float stroke = 7f * s;
+        drawArcBase(canvas, cx, cy, r, stroke);
+        drawArcZone(canvas, cx, cy, r, stroke, 0.75f, 1f, Ui.DANGER);
         float fraction = (float) Math.max(0, Math.min(1, rpm / 6000.0));
         int color = rpm > Alerts.RPM_REDLINE ? Ui.DANGER : Ui.ACCENT;
         if (fraction > 0.002f) {
-            drawProgressArc(canvas, cx, cy, r, 7f, fraction, color);
+            drawProgressArc(canvas, cx, cy, r, stroke, fraction, color);
         }
-        drawGaugeTitle(canvas, "ОБОРОТЫ", cx, titleY);
+        drawGaugeTitle(canvas, "ОБОРОТЫ", cx, titleY, s);
         valuePaint.setColor(rpm > Alerts.RPM_REDLINE ? Ui.DANGER_TEXT : Ui.TEXT);
-        valuePaint.setTextSize(20);
+        valuePaint.setTextSize(22f * s);
         canvas.drawText(Float.isNaN(rpm) ? "—" : String.format(Locale.US, "%.0f", rpm),
-                cx, cy + 5, valuePaint);
-        unitPaint.setTextSize(8.5f);
-        canvas.drawText("об/мин", cx, cy + 19, unitPaint);
+                cx, cy + r * 0.20f, valuePaint);
+        unitPaint.setTextSize(9.5f * s);
+        canvas.drawText("об/мин", cx, cy + r * 0.55f, unitPaint);
     }
 
     private void drawCoolantGauge(Canvas canvas, float cx, float cy, float r, float coolant,
-                                  float titleY) {
-        drawArcBase(canvas, cx, cy, r, 7f);
-        drawArcZone(canvas, cx, cy, r, 7f, 0.8125f, 1f, Ui.DANGER);
+                                  float titleY, float s) {
+        float stroke = 7f * s;
+        drawArcBase(canvas, cx, cy, r, stroke);
+        drawArcZone(canvas, cx, cy, r, stroke, 0.8125f, 1f, Ui.DANGER);
         float fraction = Float.isNaN(coolant) ? 0f
                 : (float) Math.max(0, Math.min(1, (coolant - 40.0) / 80.0));
         int color;
@@ -256,23 +288,26 @@ public class DrivePanelView extends View {
             color = Ui.GOOD;
         }
         if (fraction > 0.002f) {
-            drawProgressArc(canvas, cx, cy, r, 7f, fraction, color);
+            drawProgressArc(canvas, cx, cy, r, stroke, fraction, color);
         }
-        drawGaugeTitle(canvas, "ОХЛАЖДЕНИЕ", cx, titleY);
+        drawGaugeTitle(canvas, "ОХЛАЖДЕНИЕ", cx, titleY, s);
         valuePaint.setColor(coolant >= Alerts.COOLANT_MAX ? Ui.DANGER_TEXT : Ui.TEXT);
-        valuePaint.setTextSize(20);
+        valuePaint.setTextSize(22f * s);
         canvas.drawText(Float.isNaN(coolant) ? "—" : String.format(Locale.US, "%.0f", coolant),
-                cx, cy + 5, valuePaint);
-        unitPaint.setTextSize(8.5f);
-        canvas.drawText("°C", cx, cy + 19, unitPaint);
+                cx, cy + r * 0.20f, valuePaint);
+        unitPaint.setTextSize(9.5f * s);
+        canvas.drawText("°C", cx, cy + r * 0.55f, unitPaint);
     }
 
-    private void drawSpeedDial(Canvas canvas, float cx, float cy, float r, float speed) {
-        drawArcBase(canvas, cx, cy, r, 10f);
+    private void drawSpeedDial(Canvas canvas, float cx, float cy, float r, float speed,
+                               float s) {
+        float mainStroke = 10f * s;
+        drawArcBase(canvas, cx, cy, r, mainStroke);
+        tickPaint.setStrokeWidth(1.2f * s);
         for (int i = 0; i <= 10; i++) {
             double angle = Math.toRadians(135 + 270.0 * i / 10.0);
-            float inner = r - 8;
-            float outer = r - 3;
+            float inner = r - 8f * s;
+            float outer = r - 3f * s;
             float x1 = cx + (float) (Math.cos(angle) * inner);
             float y1 = cy + (float) (Math.sin(angle) * inner);
             float x2 = cx + (float) (Math.cos(angle) * outer);
@@ -281,47 +316,56 @@ public class DrivePanelView extends View {
         }
         float fraction = (float) Math.max(0, Math.min(1, speed / 200.0));
         if (fraction > 0.002f) {
-            drawProgressArc(canvas, cx, cy, r, 10f, fraction, Ui.ACCENT);
+            drawProgressArc(canvas, cx, cy, r, mainStroke, fraction, Ui.ACCENT);
         }
         labelPaint.setColor(Ui.MUTED);
-        labelPaint.setTextSize(8.5f);
+        labelPaint.setTextSize(8.5f * s);
         labelPaint.setTextAlign(Paint.Align.CENTER);
         canvas.drawText("СКОРОСТЬ", cx, cy - r * 0.56f, labelPaint);
         bigValuePaint.setColor(speed > 180 ? Ui.WARN : Ui.TEXT);
-        bigValuePaint.setTextSize(r * 0.76f);
+        bigValuePaint.setTextSize(r * 0.80f);
         canvas.drawText(Float.isNaN(speed) ? "—" : String.format(Locale.US, "%.0f", speed),
                 cx, cy + r * 0.20f, bigValuePaint);
-        unitPaint.setTextSize(9.5f);
+        unitPaint.setTextSize(9.5f * s);
         unitPaint.setColor(Ui.MUTED);
         canvas.drawText("км/ч", cx, cy + r * 0.40f, unitPaint);
-        labelPaint.setTextSize(8.5f);
-        canvas.drawText(String.format(Locale.US, "средняя %.1f км/ч", avgSpeed),
-                cx, cy + r * 0.63f, labelPaint);
+        labelPaint.setTextSize(8.5f * s);
+        drawFittedText(canvas, String.format(Locale.US, "средняя %.1f км/ч", avgSpeed),
+                cx, cy + r * 0.63f, labelPaint, r * 1.9f);
     }
 
-    private void drawSideStat(Canvas canvas, float cx, float top, String caption,
-                              String value, String unit, int valueColor, float barFraction) {
+    private void drawSideStat(Canvas canvas, float cx, float centerY, String caption,
+                              String value, String unit, int valueColor, float barFraction,
+                              float s, float maxWidth) {
+        float labelSize = Math.min(8.4f * s, maxWidth * 0.5f);
+        float valueSize = 21f * s;
+        float unitSize = 8.4f * s;
+        float valueBaseline = centerY + valueSize * 0.18f;
+        float labelBaseline = valueBaseline - valueSize * 0.82f - 3f * s;
+        float unitBaseline = valueBaseline + unitSize + 2f * s;
+
         labelPaint.setColor(Ui.MUTED);
-        labelPaint.setTextSize(7.6f);
+        labelPaint.setTextSize(labelSize);
         labelPaint.setTextAlign(Paint.Align.CENTER);
-        canvas.drawText(caption, cx, top + 8, labelPaint);
+        drawFittedText(canvas, caption, cx, labelBaseline, labelPaint, maxWidth);
         valuePaint.setColor(valueColor);
-        valuePaint.setTextSize(20);
-        canvas.drawText(value, cx, top + 28, valuePaint);
+        valuePaint.setTextSize(valueSize);
+        drawFittedText(canvas, value, cx, valueBaseline, valuePaint, maxWidth);
         unitPaint.setColor(Ui.MUTED);
-        unitPaint.setTextSize(8f);
-        canvas.drawText(unit, cx, top + 40, unitPaint);
+        unitPaint.setTextSize(unitSize);
+        drawFittedText(canvas, unit, cx, unitBaseline, unitPaint, maxWidth);
         if (barFraction >= 0) {
-            float barW = 52;
+            float barW = Math.min(56f * s, maxWidth * 0.74f);
             float x = cx - barW / 2f;
-            float y = top + 46;
+            float y = unitBaseline + 5f * s;
+            float barH = 3.2f * s;
             fillTrack.setColor(android.graphics.Color.rgb(32, 46, 59));
             fillTrack.setStyle(Paint.Style.FILL);
-            rect.set(x, y, x + barW, y + 2.8f);
+            rect.set(x, y, x + barW, y + barH);
             canvas.drawRoundRect(rect, 2, 2, fillTrack);
             fillArc.setColor(barFraction > 0.8f ? Ui.WARN : Ui.ACCENT);
             fillArc.setStyle(Paint.Style.FILL);
-            rect.set(x, y, x + barW * Math.max(0.03f, barFraction), y + 2.8f);
+            rect.set(x, y, x + barW * Math.max(0.03f, barFraction), y + barH);
             canvas.drawRoundRect(rect, 2, 2, fillArc);
         }
     }
@@ -351,18 +395,17 @@ public class DrivePanelView extends View {
         canvas.drawArc(rect, 135 + 270 * from, 270 * (to - from), false, arcPaint);
     }
 
-    private void drawGaugeTitle(Canvas canvas, String title, float cx, float y) {
+    private void drawGaugeTitle(Canvas canvas, String title, float cx, float y, float s) {
         labelPaint.setColor(Ui.MUTED);
-        labelPaint.setTextSize(7.8f);
+        labelPaint.setTextSize(8.8f * s);
         labelPaint.setTextAlign(Paint.Align.CENTER);
         canvas.drawText(title, cx, y, labelPaint);
     }
 
-    private void drawThrottleBoost(Canvas canvas, float w, float h, float throttle, float map) {
+    private void drawThrottleBoost(Canvas canvas, float w, float top, float bottom,
+                                   float throttle, float map, float s) {
         float left = 14;
         float right = w - 14;
-        float top = h * 0.65f;
-        float bottom = h * 0.905f;
         rect.set(left, top, right, bottom);
         fillTrack.setColor(android.graphics.Color.rgb(13, 21, 29));
         fillTrack.setStyle(Paint.Style.FILL);
@@ -372,46 +415,46 @@ public class DrivePanelView extends View {
         canvas.drawRoundRect(rect, 14, 14, borderPaint);
 
         labelPaint.setColor(Ui.MUTED);
-        labelPaint.setTextSize(7.6f);
+        labelPaint.setTextSize(7.8f * s);
         labelPaint.setTextAlign(Paint.Align.LEFT);
-        canvas.drawText("ТЯГА · ДРОССЕЛЬ И НАДДУВ", left + 12, top + 13, labelPaint);
+        canvas.drawText("ТЯГА · ДРОССЕЛЬ И НАДДУВ", left + 12, top + 14f * s, labelPaint);
 
         float x1 = left + 8;
         float x2 = right - 8;
         float fractionThrottle = Float.isNaN(throttle) ? 0f
                 : (float) Math.max(0, Math.min(1, throttle / 100.0));
         int throttleColor = throttle >= 90 ? Ui.WARN : Ui.ACCENT;
-        drawBarRow(canvas, x1, x2, top + 29, "ДРОССЕЛЬ",
+        drawBarRow(canvas, x1, x2, top + 32f * s, "ДРОССЕЛЬ",
                 Float.isNaN(throttle) ? "—" : String.format(Locale.US, "%.0f %%", throttle),
-                fractionThrottle, throttleColor, -1f);
+                fractionThrottle, throttleColor, -1f, s);
 
         float fractionMap = Float.isNaN(map) ? 0f
                 : (float) Math.max(0, Math.min(1, map / 250.0));
         int mapColor = map > Alerts.MAP_MAX ? Ui.DANGER : Ui.GOOD;
-        drawBarRow(canvas, x1, x2, top + 52, "ВПУСК MAP",
+        drawBarRow(canvas, x1, x2, top + 55f * s, "ВПУСК MAP",
                 Float.isNaN(map) ? "—" : String.format(Locale.US, "%.0f кПа", map),
-                fractionMap, mapColor, (float) (Alerts.MAP_MAX / 250.0));
+                fractionMap, mapColor, (float) (Alerts.MAP_MAX / 250.0), s);
 
-        float dividerY = top + 70;
+        float dividerY = top + 73f * s;
         gridPaint.setStyle(Paint.Style.STROKE);
         gridPaint.setColor(android.graphics.Color.rgb(31, 45, 58));
         gridPaint.setStrokeWidth(1);
         canvas.drawLine(x1, dividerY, x2, dividerY, gridPaint);
 
-        float gap = 5;
-        float tileTop = top + 76;
-        float tileHeight = 39;
+        float gap = 5f * s;
+        float tileTop = top + 79f * s;
+        float tileHeight = 39f * s;
         float tileWidth = (x2 - x1 - gap * 2f) / 3f;
 
         boolean hasSpeed = !Float.isNaN(gpsSpeedKmh);
         drawGpsTile(canvas, x1, tileTop, tileWidth, tileHeight, "GPS",
                 hasSpeed ? String.format(Locale.US, "%.0f км/ч", gpsSpeedKmh) : "—",
-                hasSpeed ? Ui.ACCENT : Ui.MUTED, Ui.ACCENT);
+                hasSpeed ? Ui.ACCENT : Ui.MUTED, Ui.ACCENT, s);
 
         boolean hasAlt = !Float.isNaN(gpsAltitudeM);
         drawGpsTile(canvas, x1 + (tileWidth + gap), tileTop, tileWidth, tileHeight, "ВЫСОТА",
                 hasAlt ? String.format(Locale.US, "%.0f м", gpsAltitudeM) : "—",
-                hasAlt ? Ui.TEXT : Ui.MUTED, Ui.GOOD);
+                hasAlt ? Ui.TEXT : Ui.MUTED, Ui.GOOD, s);
 
         int slopeColor;
         String slopeText;
@@ -425,32 +468,33 @@ public class DrivePanelView extends View {
             slopeText = String.format(Locale.US, "%s%.1f %%", sign, gpsSlopePercent);
         }
         drawGpsTile(canvas, x1 + (tileWidth + gap) * 2f, tileTop, tileWidth, tileHeight, "УКЛОН",
-                slopeText, slopeColor, slopeColor);
+                slopeText, slopeColor, slopeColor, s);
     }
 
     private void drawGpsTile(Canvas canvas, float left, float top, float width, float height,
-                             String caption, String value, int valueColor, int dotColor) {
+                             String caption, String value, int valueColor, int dotColor, float s) {
         rect.set(left, top, left + width, top + height);
         fillTrack.setColor(android.graphics.Color.rgb(19, 33, 44));
         fillTrack.setStyle(Paint.Style.FILL);
-        canvas.drawRoundRect(rect, 9, 9, fillTrack);
+        float cr = 9f * s;
+        canvas.drawRoundRect(rect, cr, cr, fillTrack);
         borderPaint.setStrokeWidth(1);
         borderPaint.setColor(android.graphics.Color.rgb(34, 53, 67));
-        canvas.drawRoundRect(rect, 9, 9, borderPaint);
+        canvas.drawRoundRect(rect, cr, cr, borderPaint);
 
         dotPaint.setColor(dotColor);
-        canvas.drawCircle(left + 8, top + 10, 1.9f, dotPaint);
+        canvas.drawCircle(left + 8f * s, top + 10f * s, 1.9f * s, dotPaint);
         labelPaint.setColor(Ui.MUTED);
-        labelPaint.setTextSize(6.8f);
+        labelPaint.setTextSize(6.8f * s);
         labelPaint.setTextAlign(Paint.Align.LEFT);
-        drawFittedText(canvas, caption, left + 13, top + 12.5f,
-                labelPaint, Math.max(10, width - 20));
+        drawFittedText(canvas, caption, left + 13f * s, top + 12.5f * s,
+                labelPaint, Math.max(10, width - 20f * s));
 
         valuePaint.setColor(valueColor);
-        valuePaint.setTextSize(12.5f);
+        valuePaint.setTextSize(12.5f * s);
         valuePaint.setTextAlign(Paint.Align.LEFT);
-        drawFittedText(canvas, value, left + 8, top + 30,
-                valuePaint, Math.max(10, width - 16));
+        drawFittedText(canvas, value, left + 8f * s, top + 30f * s,
+                valuePaint, Math.max(10, width - 16f * s));
         valuePaint.setTextAlign(Paint.Align.CENTER);
     }
 
@@ -467,47 +511,47 @@ public class DrivePanelView extends View {
     }
 
     private void drawBarRow(Canvas canvas, float x1, float x2, float labelY, String label,
-                            String value, float fraction, int color, float dangerFrom) {
+                            String value, float fraction, int color, float dangerFrom, float s) {
         labelPaint.setColor(Ui.MUTED);
-        labelPaint.setTextSize(8.4f);
+        labelPaint.setTextSize(8.6f * s);
         labelPaint.setTextAlign(Paint.Align.LEFT);
         canvas.drawText(label, x1, labelY, labelPaint);
         labelPaint.setColor(Ui.TEXT);
-        labelPaint.setTextSize(9.5f);
+        labelPaint.setTextSize(9.8f * s);
         labelPaint.setTextAlign(Paint.Align.RIGHT);
         canvas.drawText(value, x2, labelY, labelPaint);
-        float barTop = labelY + 6;
-        float barHeight = 8f;
+        float barTop = labelY + 6f * s;
+        float barHeight = 8f * s;
+        float br = 4f * s;
         rect.set(x1, barTop, x2, barTop + barHeight);
         fillTrack.setColor(android.graphics.Color.rgb(32, 46, 59));
         fillTrack.setStyle(Paint.Style.FILL);
-        canvas.drawRoundRect(rect, 4, 4, fillTrack);
+        canvas.drawRoundRect(rect, br, br, fillTrack);
         if (dangerFrom > 0) {
             fillArc.setColor((Ui.DANGER & 0x00FFFFFF) | 0x55000000);
             fillArc.setStyle(Paint.Style.FILL);
             float dx = x1 + (x2 - x1) * dangerFrom;
             rect.set(dx, barTop, x2, barTop + barHeight);
-            canvas.drawRoundRect(rect, 4, 4, fillArc);
+            canvas.drawRoundRect(rect, br, br, fillArc);
         }
         if (fraction > 0.005f) {
             fillArc.setColor(color);
             fillArc.setStyle(Paint.Style.FILL);
             rect.set(x1, barTop, x1 + (x2 - x1) * fraction, barTop + barHeight);
-            canvas.drawRoundRect(rect, 4, 4, fillArc);
+            canvas.drawRoundRect(rect, br, br, fillArc);
         }
         labelPaint.setTextAlign(Paint.Align.LEFT);
     }
 
-    private void drawFooter(Canvas canvas, float w, float h) {
+    private void drawFooter(Canvas canvas, float w, float h, float s, float footerH) {
         float left = 14;
         float colWidth = (w - 28) / 4f;
         float maxText = Math.max(20f, colWidth - 4f);
-        float footerTop = h * 0.905f;
-        float footerHeight = Math.max(30f, h - footerTop);
-        float labelSize = Math.min(9.4f, Math.max(8.2f, footerHeight * 0.18f));
-        float valueSize = Math.min(18.5f, Math.max(14.5f, footerHeight * 0.37f));
-        float labelBaseline = footerTop + footerHeight * 0.42f;
-        float valueBaseline = footerTop + footerHeight * 0.88f;
+        float footerTop = h - footerH;
+        float labelSize = 8.8f * s;
+        float valueSize = 17.5f * s;
+        float labelBaseline = footerTop + footerH * 0.33f;
+        float valueBaseline = footerTop + footerH * 0.87f;
         String[] labels = {"ПУТЬ", "ВСЕГО", "В ДВИЖ.", "СТОЯНКА"};
         String[] values = {
                 String.format(Locale.US, "%.1f км", distanceKm),
