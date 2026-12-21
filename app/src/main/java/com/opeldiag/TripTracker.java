@@ -167,11 +167,16 @@ public final class TripTracker {
             Double fuelValue = snapshot.get(Sensor.FUEL);
             if (fuelValue != null) {
                 instantFuelLph = fuelValue;
+            } else {
+                instantFuelLph = 0;
             }
             Double speedValue = snapshot.get(Sensor.SPEED);
             if (speedValue != null) {
                 lastSpeed = speedValue;
                 haveSpeed = true;
+            } else {
+                lastSpeed = 0;
+                haveSpeed = false;
             }
             if (!recording && liveFrozen) {
                 return;
@@ -225,6 +230,8 @@ public final class TripTracker {
         double speed = speedValue == null ? 0 : speedValue;
         if (fuelValue != null) {
             instantFuelLph = fuelValue;
+        } else {
+            instantFuelLph = 0;
         }
         long now = snapshot.timeMs;
         if (startMs == 0) {
@@ -258,6 +265,9 @@ public final class TripTracker {
         if (speedValue != null) {
             lastSpeed = speed;
             haveSpeed = true;
+        } else {
+            lastSpeed = 0;
+            haveSpeed = false;
         }
         if (!recording || speedValue == null) {
             return;

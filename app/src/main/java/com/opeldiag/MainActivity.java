@@ -47,8 +47,13 @@ public class MainActivity extends BaseActivity {
     private TextView crashBanner;
     private TextView heroDevice;
     private TextView heroDetail;
+    private TextView heroCaption;
     private TextView demoBadge;
     private View heroDot;
+    private Button heroProbeButton;
+    private boolean probing;
+    private String lastProbeLabel = "";
+    private int lastProbeColor;
     private TextView recordTitle;
     private TextView recordSubtitle;
     private TextView vinSubtitle;
@@ -67,7 +72,7 @@ public class MainActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setTitle("OpelDiag 0.38 · Omega B 2.2 DTI");
+        setTitle("OpelDiag 0.39 · Omega B 2.2 DTI");
         loadSections();
         setContentView(buildLayout());
         refreshDynamicSlots();
@@ -226,7 +231,8 @@ public class MainActivity extends BaseActivity {
                 Ui.dp(this, 8), Ui.dp(this, 8));
         dotParams.rightMargin = Ui.dp(this, 8);
         heroTop.addView(heroDot, dotParams);
-        heroTop.addView(Ui.caption(this, "Подключение"),
+        heroCaption = Ui.caption(this, "Жду подключения");
+        heroTop.addView(heroCaption,
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         demoBadge = Ui.text(this, "ДЕМО", 10, Ui.WARN);
         demoBadge.setTypeface(Ui.medium(this));
@@ -629,16 +635,19 @@ public class MainActivity extends BaseActivity {
         }
         String address = Settings.deviceAddress(this);
         LinkStatus.Snapshot state = LinkStatus.get();
+        if (heroCaption != null) {
+            heroCaption.setText(state.label());
+            heroCaption.setTextColor(state.color());
+        }
+        heroDot.setBackground(Ui.rounded(this, 5, state.color(), 0, 0));
         if (address != null) {
             heroDevice.setText(Settings.deviceName(this));
             heroDetail.setText("Bluetooth SPP · " + address + " · " + state.label());
             heroDetail.setTextColor(state.color());
-            heroDot.setBackground(Ui.rounded(this, 5, state.color(), 0, 0));
         } else {
             heroDevice.setText("Адаптер не выбран");
-            heroDetail.setText("ELM327 Bluetooth SPP · нет связи");
-            heroDetail.setTextColor(Ui.MUTED);
-            heroDot.setBackground(Ui.rounded(this, 5, Ui.MUTED, 0, 0));
+            heroDetail.setText("ELM327 Bluetooth SPP · " + state.label());
+            heroDetail.setTextColor(state.color());
         }
         demoBadge.setVisibility(Settings.demo(this) ? View.VISIBLE : View.GONE);
         if (vinSubtitle != null) {
@@ -649,22 +658,60 @@ public class MainActivity extends BaseActivity {
             return;
         }
         boolean same = actionsAddress == null ? address == null : actionsAddress.equals(address);
-        if (actionsBuilt && same) {
+        if (!actionsBuilt || !same) {
+            actionsBuilt = true;
+            actionsAddress = address;
+            heroActions.removeAllViews();
+            if (address != null) {
+                heroProbeButton = Ui.primaryButton(this, "", v -> runProbe());
+                heroActions.addView(heroProbeButton, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
+            } else {
+                Button pick = Ui.primaryButton(this, "Выбрать адаптер",
+                        v -> pickAdapter(this::onAdapterChosen));
+                heroProbeButton = Ui.button(this, "", v -> runProbe());
+                heroActions.addView(pick, actionParams(true));
+                heroActions.addView(heroProbeButton, actionParams(false));
+            }
+            lastProbeLabel = "";
+            lastProbeColor = 0;
+        }
+        styleProbeButton(state);
+    }
+
+    /** Кнопка «Подключение» повторяет состояние связи: ждём — нейтральная, идёт — жёлтая, готово — зелёная. */
+    private void styleProbeButton(LinkStatus.Snapshot state) {
+        if (heroProbeButton == null) {
             return;
         }
-        actionsBuilt = true;
-        actionsAddress = address;
-        heroActions.removeAllViews();
-        if (address != null) {
-            Button probe = Ui.primaryButton(this, "Подключение", v -> runProbe());
-            heroActions.addView(probe, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
+        String label = state.label();
+        int color = state.color();
+        if (label.equals(lastProbeLabel) && color == lastProbeColor) {
+            return;
+        }
+        lastProbeLabel = label;
+        lastProbeColor = color;
+        heroProbeButton.setText(label);
+        if (state.stale || state.state == LinkStatus.State.ERROR
+                || state.state == LinkStatus.State.OFFLINE) {
+            heroProbeButton.setTextColor(Ui.DANGER_TEXT);
+            heroProbeButton.setBackground(Ui.clickable(this, 14,
+                    Ui.DANGER_SOFT, Ui.STROKE, 0x55FFFFFF));
+        } else if (state.state == LinkStatus.State.CONNECTING) {
+            heroProbeButton.setTextColor(Ui.ON_ACCENT);
+            heroProbeButton.setBackground(Ui.clickable(this, 14, Ui.WARN, 0, 0x55000000));
+        } else if (state.state == LinkStatus.State.CONNECTED) {
+            heroProbeButton.setTextColor(Ui.ON_ACCENT);
+            heroProbeButton.setBackground(Ui.clickable(this, 14, Ui.GOOD, 0, 0x55000000));
+        } else if (state.state == LinkStatus.State.PAUSED
+                || state.state == LinkStatus.State.DEMO) {
+            heroProbeButton.setTextColor(Ui.WARN);
+            heroProbeButton.setBackground(Ui.clickable(this, 14,
+                    Ui.WARN_SOFT, Ui.STROKE, 0x33FFFFFF));
         } else {
-            Button pick = Ui.primaryButton(this, "Выбрать адаптер",
-                    v -> pickAdapter(this::onAdapterChosen));
-            Button probe = Ui.button(this, "Подключение", v -> runProbe());
-            heroActions.addView(pick, actionParams(true));
-            heroActions.addView(probe, actionParams(false));
+            heroProbeButton.setTextColor(Ui.TEXT);
+            heroProbeButton.setBackground(Ui.clickable(this, 14,
+                    Ui.SURFACE_HIGH, Ui.STROKE, 0x33FFFFFF));
         }
     }
 
@@ -700,27 +747,41 @@ public class MainActivity extends BaseActivity {
 
     private void runProbe() {
         ObdLink current = link;
-        if (current == null) {
+        if (current == null || probing) {
+            return;
+        }
+        if (current.isPolling()) {
+            // Идёт запись/опрос — не шлём 0100 поверх очереди, просто
+            // обновляем состояние на экране.
+            updateStatus();
             return;
         }
         if (!requireDevice()) {
             return;
         }
+        probing = true;
         clearRecent();
+        LinkStatus.connecting("подключение…");
+        updateStatus();
         current.execute(() -> {
             try {
                 if (current.isProtocolReady()) {
                     log("адаптер уже подключён, протокол " + Settings.obdProtocol(this));
                     String answer = current.send("0100");
-                    log(answer.contains("41")
-                            ? "*** шина отвечает на стандартный OBD-запрос ***"
-                            : "0100 не ответил");
+                    if (answer.contains("41")) {
+                        LinkStatus.connected("протокол " + Settings.obdProtocol(this));
+                        log("*** шина отвечает на стандартный OBD-запрос ***");
+                    } else {
+                        LinkStatus.error("0100 не ответил");
+                        log("0100 не ответил");
+                    }
                     return;
                 }
                 current.connect();
                 current.setTimeout(PROBE_TIMEOUT_MS);
                 current.resetAdapter();
                 if (probeGenericObd(current)) {
+                    LinkStatus.connected("протокол " + Settings.obdProtocol(this));
                     current.autoReadVinIfNeeded();
                     return;
                 }
@@ -746,6 +807,7 @@ public class MainActivity extends BaseActivity {
                     return;
                 }
                 log("=== ни один вариант не ответил ===");
+                LinkStatus.error("0100 не ответил — протокол не определён");
             } catch (IOException e) {
                 log("ошибка соединения: " + e.getMessage());
                 LinkStatus.error("проба: " + e.getMessage());
@@ -755,7 +817,11 @@ public class MainActivity extends BaseActivity {
                 LinkStatus.error("проба: " + e.getMessage());
                 AppLog.e("probe", "сбой пробы", e);
             } finally {
-                ui.post(() -> showResult("Подключение"));
+                ui.post(() -> {
+                    probing = false;
+                    updateStatus();
+                    showResult("Подключение");
+                });
             }
         });
     }
@@ -822,6 +888,7 @@ public class MainActivity extends BaseActivity {
             }
             if (answer.contains("5A 90") || answer.contains("5A ")) {
                 log("*** рабочий вариант: " + title + " ***");
+                LinkStatus.connected("KWP2000 · " + title);
                 log("--- чтение кодов ---");
                 current.send("18 00 00 FF 00");
                 return true;
@@ -1068,10 +1135,14 @@ public class MainActivity extends BaseActivity {
         link = ObdLink.shared(this);
         link.setSink(this::log);
         AppLog.i("main", "главный экран открыт");
-        updateStatus();
-        if (!Settings.demo(this) && Settings.deviceAddress(this) != null) {
-            link.warmUp();
+        if (Settings.demo(this)) {
+            LinkStatus.demo("демо-режим");
+        } else if (!link.isProtocolReady()) {
+            // Свежий запуск — ждём нажатия кнопки. Если вернулись с другого
+            // экрана и связь уже установлена, состояние не сбрасываем.
+            LinkStatus.waiting("нажми «Подключение»");
         }
+        updateStatus();
     }
 
     @Override

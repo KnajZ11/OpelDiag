@@ -10,6 +10,7 @@ package com.opeldiag;
 public final class LinkStatus {
 
     public enum State {
+        WAITING,
         OFFLINE,
         CONNECTING,
         CONNECTED,
@@ -44,8 +45,10 @@ public final class LinkStatus {
                 return "Нет данных";
             }
             switch (state) {
+                case WAITING:
+                    return "Жду подключения";
                 case CONNECTING:
-                    return "Подключение…";
+                    return "Подключение";
                 case CONNECTED:
                     return "Подключено";
                 case PAUSED:
@@ -65,6 +68,8 @@ public final class LinkStatus {
                 return Ui.DANGER;
             }
             switch (state) {
+                case WAITING:
+                    return Ui.MUTED;
                 case CONNECTING:
                 case PAUSED:
                 case DEMO:
@@ -83,6 +88,8 @@ public final class LinkStatus {
                 return Ui.DANGER_SOFT;
             }
             switch (state) {
+                case WAITING:
+                    return Ui.SURFACE_HIGH;
                 case CONNECTING:
                 case PAUSED:
                 case DEMO:
@@ -116,12 +123,22 @@ public final class LinkStatus {
         }
     }
 
-    private static volatile State state = State.OFFLINE;
-    private static volatile String detail = "адаптер не подключён";
+    private static volatile State state = State.WAITING;
+    private static volatile String detail = "нажми «Подключение»";
     private static volatile long since = System.currentTimeMillis();
     private static volatile long lastDataMs = 0L;
+    /**
+     * Идёт опрос датчиков. Только тогда отсутствие свежих значений делает
+     * состояние «устаревшим»: на главной экран после пробы связь есть, но
+     * поток данных не запрашивается, и зелёный статус не должен краснеть.
+     */
+    private static volatile boolean dataExpected = false;
 
     private LinkStatus() {
+    }
+
+    public static void waiting(String detail) {
+        set(State.WAITING, detail);
     }
 
     public static void connecting(String detail) {
@@ -153,6 +170,14 @@ public final class LinkStatus {
         lastDataMs = System.currentTimeMillis();
     }
 
+    /** Начать/перестать ждать поток данных: без опроса зелёный статус не стареет. */
+    public static void expectData(boolean expected) {
+        dataExpected = expected;
+        if (expected && state == State.CONNECTED && lastDataMs == 0L) {
+            lastDataMs = System.currentTimeMillis();
+        }
+    }
+
     private static synchronized void set(State newState, String newDetail) {
         State previous = state;
         state = newState;
@@ -174,6 +199,7 @@ public final class LinkStatus {
         long currentLast = lastDataMs;
         long now = System.currentTimeMillis();
         boolean stale = current == State.CONNECTED
+                && dataExpected
                 && currentLast > 0
                 && now - currentLast > STALE_MS;
         return new Snapshot(current, currentDetail, currentSince, currentLast, stale, now);

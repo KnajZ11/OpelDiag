@@ -45,6 +45,7 @@ public class ObdLink {
     private static final int PAUSE_AFTER_RESET_MS = 600;
     private static final int STEP_TIMEOUT_MS = 8000;
     private static final int OBD_TIMEOUT_MS = 15000;
+    private static final int POLL_TIMEOUT_MS = 5000;
     private static final int QUICK_CHECK_MS = 2500;
     private static final int DEMO_PERIOD_MS = 350;
 
@@ -438,10 +439,27 @@ public class ObdLink {
         }
     }
 
+    /** Ответ адаптера считается живым, только если это не NO DATA и не ошибка. */
+    private static void touchIfData(String answer) {
+        if (answer == null) {
+            return;
+        }
+        String upper = answer.trim().toUpperCase(Locale.US);
+        if (upper.isEmpty()
+                || upper.contains("NO DATA")
+                || upper.contains("UNABLE TO CONNECT")
+                || upper.contains("BUS INIT")
+                || upper.contains("ERROR")
+                || upper.equals("?")) {
+            return;
+        }
+        LinkStatus.touch();
+    }
+
     public String send(String command) throws IOException {
         try {
             String answer = elm.sendCommand(command);
-            LinkStatus.touch();
+            touchIfData(answer);
             log("  " + command + " → " + (answer.isEmpty() ? "(пусто)" : answer));
             return answer;
         } finally {
@@ -452,7 +470,7 @@ public class ObdLink {
     public String sendQuiet(String command) throws IOException {
         try {
             String answer = elm.sendCommand(command);
-            LinkStatus.touch();
+            touchIfData(answer);
             return answer;
         } finally {
             // K-линии нужна пауза между кадрами: без неё ECU иногда отвечает NO DATA.
@@ -481,6 +499,10 @@ public class ObdLink {
         String raw = "";
         for (int attempt = 0; attempt < 2; attempt++) {
             raw = sendQuiet(command);
+            if (raw == null || raw.trim().isEmpty()) {
+                // ELM327 не ответил даже эхом/NO DATA: это обрыв, а не «нет данных».
+                throw new IOException("адаптер не ответил на " + command);
+            }
             List<Integer> data = Obd.payload(raw, 0x41);
             if (data.size() > 1) {
                 Double value = Obd.numeric(pid, data.subList(1, data.size()));
@@ -599,6 +621,7 @@ public class ObdLink {
         int id = ++sessionId;
         pollListener = listener;
         polling = true;
+        LinkStatus.expectData(true);
         try {
             if (Settings.demo(context)) {
                 LinkStatus.demo("демо-режим");
@@ -622,7 +645,12 @@ public class ObdLink {
         polling = false;
         sessionId++;
         pollListener = null;
+        LinkStatus.expectData(false);
         LinkStatus.paused("опрос остановлен");
+    }
+
+    public boolean isPolling() {
+        return polling;
     }
 
     private boolean active(int id) {
@@ -638,6 +666,7 @@ public class ObdLink {
                 fail(id, "не удалось определить протокол: 0100 не ответил");
                 return;
             }
+            elm.setTimeout(POLL_TIMEOUT_MS);
             lastSnapshot = new Snapshot(System.currentTimeMillis());
             pollTick = 0;
             pollStep(id);
@@ -661,6 +690,7 @@ public class ObdLink {
             snapshot.timeMs = System.currentTimeMillis();
             List<Sensor> due = PollScheduler.due(pollTick++);
             boolean gotValue = false;
+            int failedReads = 0;
             for (Sensor sensor : due) {
                 if (!active(id)) {
                     return;
@@ -668,9 +698,22 @@ public class ObdLink {
                 Double value = readSensor(sensor);
                 if (value != null) {
                     gotValue = true;
+                    failedReads = 0;
                     snapshot.set(sensor, value);
                     lastSnapshot.set(sensor, value);
                     listener.onValue(sensor, value, System.currentTimeMillis());
+                } else {
+                    // Не оставляем старое значение: иначе экран замирает, а
+                    // расчёт топлива по старому снимку создаёт вид живых данных.
+                    snapshot.set(sensor, null);
+                    lastSnapshot.set(sensor, null);
+                    if (sensor.isQueryable()) {
+                        failedReads++;
+                        if (failedReads >= 3) {
+                            fail(id, "блок не отвечает (NO DATA)");
+                            return;
+                        }
+                    }
                 }
             }
             Double fuel = computeFuel(snapshot);
@@ -679,6 +722,9 @@ public class ObdLink {
                 snapshot.set(Sensor.FUEL, fuel);
                 lastSnapshot.set(Sensor.FUEL, fuel);
                 listener.onValue(Sensor.FUEL, fuel, System.currentTimeMillis());
+            } else {
+                snapshot.set(Sensor.FUEL, null);
+                lastSnapshot.set(Sensor.FUEL, null);
             }
             if (gotValue) {
                 LinkStatus.touch();
@@ -703,9 +749,12 @@ public class ObdLink {
         PollListener listener = pollListener;
         polling = false;
         pollListener = null;
+        LinkStatus.expectData(false);
         // Сессия оборвалась: закрываем сокет и сбрасываем готовность, чтобы
         // следующий экран подключился заново, а не читал из мёртвого сокета.
         protocolReady = false;
+        warnedPids.clear();
+        atrvWarned = false;
         elm.close();
         LinkStatus.error(message);
         AppLog.e("obd", message);
