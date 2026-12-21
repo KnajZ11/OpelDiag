@@ -1,9 +1,11 @@
 package com.opeldiag;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.View;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -16,8 +18,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-/** Ошибки: чтение DTC (03/07/0A), стоп-кадр (02) и готовность (01 01). Только чтение. */
+/** Ошибки: чтение DTC (03/07/0A), стоп-кадр (02), готовность (01 01) и стирание кодов (04). Только чтение, кроме 04. */
 public class ErrorsActivity extends BaseActivity {
 
     private ObdLink link;
@@ -49,9 +53,13 @@ public class ErrorsActivity extends BaseActivity {
                 Ui.smallParams(this));
         row2.addView(Ui.smallButton(this, "Тест KWP2000", v -> runKwpTest()),
                 Ui.smallParams(this));
+        Button clear = Ui.smallButton(this, "Стереть коды 04", v -> confirmClearCodes());
+        clear.setTextColor(Ui.DANGER_TEXT);
+        clear.setBackground(Ui.clickable(this, 10, Ui.DANGER_SOFT, Ui.STROKE, 0x55FFFFFF));
+        row2.addView(clear, Ui.smallParams(this));
         root.addView(row2, Ui.matchWrap());
         status = Ui.status(this);
-        status.setText("Только чтение. Сброс кодов (Mode 04) не выполняется.");
+        status.setText("Чтение кодов. Стирание (Mode 04) — только по подтверждению.");
         root.addView(status);
 
         logView = Ui.text(this, "", 11.5f, Ui.TEXT);
@@ -279,6 +287,84 @@ public class ErrorsActivity extends BaseActivity {
         String detailed = Obd.readiness(afterPid);
         if (detailed != null) {
             append(current, detailed);
+        }
+    }
+
+    private void confirmClearCodes() {
+        if (link == null) {
+            return;
+        }
+        if (Settings.demo(this)) {
+            append(link, "Демо-режим: стирание кодов (Mode 04) недоступно.");
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Стереть коды ошибок?")
+                .setMessage("Команда Mode 04 удалит сохранённые коды и стоп-кадр "
+                        + "и сбросит готовность мониторов. Лучше при включённом "
+                        + "зажигании и заглушённом двигателе. Если неисправность "
+                        + "не устранена, чек вернётся. Продолжить?")
+                .setPositiveButton("Стереть", (dialog, which) -> runTask(this::clearCodes))
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    /** Mode 04: стирание сохранённых DTC, стоп-кадра и готовности мониторов. */
+    private void clearCodes(ObdLink current) throws IOException {
+        append(current, "=== Стереть коды (Mode 04) ===");
+        String answer = current.sendQuiet("04");
+        if (Obd.isNoData(answer) || answer == null || answer.trim().isEmpty()) {
+            current.pause(200);
+            answer = current.sendQuiet("04");
+        }
+        append(current, "  04 → " + printable(answer));
+        if (isPositive(answer, 0x44)) {
+            append(current, "  Коды стёрты. Стоп-кадр и готовность мониторов сброшены.");
+        } else if (isNegative(answer)) {
+            append(current, "  Блок отказал в стирании: " + negativeReason(answer));
+        } else {
+            append(current, "  Нет положительного ответа 44 — коды не стёрты.");
+        }
+    }
+
+    private static boolean isPositive(String answer, int responseSid) {
+        if (answer == null) {
+            return false;
+        }
+        String marker = String.format(Locale.US, "%02X", responseSid);
+        for (String line : answer.toUpperCase(Locale.US).split("\\r?\\n")) {
+            String cleaned = line.trim();
+            if (cleaned.equals(marker) || cleaned.startsWith(marker + " ")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String negativeReason(String answer) {
+        if (answer == null) {
+            return "неизвестная ошибка";
+        }
+        Matcher matcher = Pattern.compile("7F\\s?04\\s?([0-9A-F]{2})")
+                .matcher(answer.toUpperCase(Locale.US));
+        if (!matcher.find()) {
+            return "неизвестная ошибка";
+        }
+        switch (matcher.group(1)) {
+            case "12":
+                return "подзапрос не поддерживается";
+            case "13":
+                return "неверная длина запроса";
+            case "22":
+                return "условия не выполнены (проверь зажигание/двигатель)";
+            case "31":
+                return "запрос вне диапазона";
+            case "33":
+                return "блок занят";
+            case "78":
+                return "ответ задерживается";
+            default:
+                return "код NRC " + matcher.group(1);
         }
     }
 
