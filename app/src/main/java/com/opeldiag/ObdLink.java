@@ -346,6 +346,18 @@ public class ObdLink {
         }
         clearAdapterReady();
 
+        // После обрыва шины (например, при заводке или выключении зажигания)
+        // ELM327 может застрять в SEARCHING/UNABLE TO CONNECT и не выйти из
+        // него с ATD. Полный сброс ATZ возвращает адаптер к рабочему состоянию.
+        AppLog.i("obd", "0100 не прошёл — сброс адаптера (ATZ)");
+        LinkStatus.connecting("сброс адаптера");
+        try {
+            send("ATZ");
+            pause(PAUSE_AFTER_RESET_MS);
+        } catch (IOException e) {
+            AppLog.w("obd", "ATZ не прошёл: " + e.getMessage());
+        }
+
         // 2. Пробуем сохранённый протокол один раз; если ECU спит, повтор
         // только тратит время — быстрее сразу перейти к автоопределению.
         String pinned = Settings.obdProtocol(context);

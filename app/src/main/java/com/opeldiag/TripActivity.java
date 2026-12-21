@@ -241,13 +241,13 @@ public class TripActivity extends BaseActivity {
         accelView.setBackground(Ui.card(this, 16, Ui.SURFACE, Ui.STROKE));
         content.addView(accelView, Ui.matchWrap());
 
-        TextView note = Ui.text(this, "«Начать поездку» включает запись: экран не гаснет, показатели "
-                + "копятся, а цикл сохраняется в статистику. Запись продолжается и на вкладках "
-                + "«Показатели», «Панель», «Графики». Остановка с выключением двигателя до 15 минут "
-                + "остаётся в той же поездке; дольше — новый цикл. Одометр через стандартный OBD не "
-                + "читается: «Пробег» вводится вручную, PID 31 проверяется кнопкой. Путь и расход "
-                + "считаются по скорости (PID 0D) и MAP, пока открыт экран с опросом; расход — оценка, "
-                + "поправки город/трасса в настройках.", 11.5f, Ui.MUTED);
+        TextView note = Ui.text(this, "Показатели копятся сразу, пока открыт экран с опросом; "
+                + "«Начать поездку» дополнительно не даёт экрану гаснуть и сохраняет цикл в статистику. "
+                + "Запись продолжается и на вкладках «Показатели», «Панель», «Графики». Остановка с "
+                + "выключением двигателя до 15 минут остаётся в той же поездке; дольше — новый цикл. "
+                + "Одометр через стандартный OBD не читается: «Пробег» вводится вручную, PID 31 "
+                + "проверяется кнопкой. Путь и расход считаются по скорости (PID 0D) и MAP; расход — "
+                + "оценка, поправки город/трасса в настройках.", 11.5f, Ui.MUTED);
         note.setLineSpacing(Ui.dp(this, 2), 1f);
         note.setPadding(Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 8));
         content.addView(note, Ui.matchWrap());
@@ -556,6 +556,8 @@ public class TripActivity extends BaseActivity {
         recording = TripTracker.get().isRecording();
         if (recording) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            TripTracker.get().beginLive();
         }
         Snapshot last = TripTracker.get().lastSnapshot();
         if (last != null) {

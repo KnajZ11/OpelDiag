@@ -501,6 +501,13 @@ public class DrivePanelView extends View {
     private void drawFooter(Canvas canvas, float w, float h) {
         float left = 14;
         float colWidth = (w - 28) / 4f;
+        float maxText = Math.max(20f, colWidth - 4f);
+        float footerTop = h * 0.905f;
+        float footerHeight = Math.max(30f, h - footerTop);
+        float labelSize = Math.min(9.4f, Math.max(8.2f, footerHeight * 0.18f));
+        float valueSize = Math.min(18.5f, Math.max(14.5f, footerHeight * 0.37f));
+        float labelBaseline = footerTop + footerHeight * 0.42f;
+        float valueBaseline = footerTop + footerHeight * 0.88f;
         String[] labels = {"ПУТЬ", "ВСЕГО", "В ДВИЖ.", "СТОЯНКА"};
         String[] values = {
                 String.format(Locale.US, "%.1f км", distanceKm),
@@ -512,12 +519,13 @@ public class DrivePanelView extends View {
         for (int i = 0; i < 4; i++) {
             float cx = left + colWidth * (i + 0.5f);
             labelPaint.setColor(Ui.MUTED);
-            labelPaint.setTextSize(7.2f);
+            labelPaint.setTextSize(labelSize);
             labelPaint.setTextAlign(Paint.Align.CENTER);
-            canvas.drawText(labels[i], cx, h - 32, labelPaint);
+            drawFittedText(canvas, labels[i], cx, labelBaseline, labelPaint, maxText);
             valuePaint.setColor(colors[i]);
-            valuePaint.setTextSize(12.5f);
-            canvas.drawText(values[i], cx, h - 16, valuePaint);
+            valuePaint.setTextSize(valueSize);
+            valuePaint.setTextAlign(Paint.Align.CENTER);
+            drawFittedText(canvas, values[i], cx, valueBaseline, valuePaint, maxText);
         }
         labelPaint.setTextAlign(Paint.Align.LEFT);
     }

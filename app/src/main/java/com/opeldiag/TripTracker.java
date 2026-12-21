@@ -64,6 +64,18 @@ public final class TripTracker {
         }
     }
 
+    /**
+     * Экран поездки открыт без записи: снимаем заморозку после прошлой
+     * остановки, чтобы путь, топливо и средний расход снова считались вживую.
+     */
+    public void beginLive() {
+        synchronized (lock) {
+            if (!recording && liveFrozen) {
+                resetTripLocked();
+            }
+        }
+    }
+
     public Snapshot lastSnapshot() {
         synchronized (lock) {
             return lastSnapshot;
@@ -179,7 +191,12 @@ public final class TripTracker {
                 haveSpeed = false;
             }
             if (!recording && liveFrozen) {
-                return;
+                // Остановленную поездку держим на экране, пока машина стоит;
+                // поехали снова без записи — начинаем новый живой подсчёт.
+                if (speedValue == null || speedValue <= 3.0) {
+                    return;
+                }
+                resetTripLocked();
             }
             long now = snapshot.timeMs;
             if (lastMs > 0 && now > lastMs && now - lastMs > GAP_MS) {

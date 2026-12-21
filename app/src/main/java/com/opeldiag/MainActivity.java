@@ -72,7 +72,7 @@ public class MainActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setTitle("OpelDiag 0.41 · Omega B 2.2 DTI");
+        setTitle("OpelDiag 0.42 · Omega B 2.2 DTI");
         loadSections();
         setContentView(buildLayout());
         refreshDynamicSlots();
@@ -271,6 +271,7 @@ public class MainActivity extends BaseActivity {
         addSlotRow(tiles, new int[]{STYLE_FEATURE}, new float[]{1f});
         addSlotRow(tiles, new int[]{STYLE_COMPACT, STYLE_COMPACT, STYLE_COMPACT},
                 new float[]{1f, 1f, 1f});
+        addSlotRow(tiles, new int[]{STYLE_WIDE, STYLE_COMPACT}, new float[]{2f, 1f});
         addSlotRow(tiles, new int[]{STYLE_WIDE, STYLE_COMPACT}, new float[]{2f, 1f});
         addSlotRow(tiles, new int[]{STYLE_WIDE, STYLE_COMPACT}, new float[]{2f, 1f});
         for (int i = 0; i < slots.size() && i < sections.size(); i++) {
