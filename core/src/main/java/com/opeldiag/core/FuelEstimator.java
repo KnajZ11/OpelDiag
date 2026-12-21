@@ -19,6 +19,17 @@ public final class FuelEstimator {
     public static final double CITY_TOP_KMH = 60.0;
     public static final double HIGHWAY_FROM_KMH = 90.0;
 
+    /**
+     * Принудительный холостой ход (накат на передаче): дизель EDC15M отсекает
+     * подачу при отпущенной педали и оборотах выше порога. Порог оценочный,
+     * уточняется по логу: он выше оборотов холостого хода (~820), но ниже
+     * оборотов наката на передаче.
+     */
+    public static final double DIESEL_CUTOFF_RPM = 1100.0;
+    public static final double COAST_MIN_SPEED_KMH = 10.0;
+    public static final double COAST_MAX_THROTTLE_PCT = 1.5;
+    public static final double COAST_MIN_COOLANT_C = 30.0;
+
     private FuelEstimator() {
     }
 
@@ -58,6 +69,41 @@ public final class FuelEstimator {
         double fuelKgS = airKgS / afr;
         double lph = fuelKgS * 3600.0 / config.fuelDensityKgL();
         return Math.max(0, lph * factorForSpeed(speedKmh, config));
+    }
+
+    /**
+     * Литры в час с учётом отсечки подачи на накате (только дизель).
+     * Если педаль отпущена, машина движется и обороты выше порога отсечки,
+     * топливо не расходуется. Неизвестная температура ОЖ не мешает отсечке.
+     */
+    public static double estimateLph(double rpm, double mapKpa, double intakeC,
+                                     double speedKmh, Double throttlePct, Double coolantC,
+                                     EngineConfig config) {
+        if (isOverrunCutoff(rpm, speedKmh, throttlePct, coolantC, config)) {
+            return 0.0;
+        }
+        return estimateLph(rpm, mapKpa, intakeC, speedKmh, config);
+    }
+
+    /** Условия отсечки топлива на принудительном холостом ходу. */
+    public static boolean isOverrunCutoff(double rpm, double speedKmh, Double throttlePct,
+                                          Double coolantC, EngineConfig config) {
+        if (config == null || !config.diesel || throttlePct == null) {
+            return false;
+        }
+        if (Double.isNaN(rpm) || Double.isNaN(speedKmh) || Double.isNaN(throttlePct)) {
+            return false;
+        }
+        if (throttlePct > COAST_MAX_THROTTLE_PCT) {
+            return false;
+        }
+        if (speedKmh < COAST_MIN_SPEED_KMH || rpm < DIESEL_CUTOFF_RPM) {
+            return false;
+        }
+        if (coolantC != null && !Double.isNaN(coolantC) && coolantC < COAST_MIN_COOLANT_C) {
+            return false;
+        }
+        return true;
     }
 
     private static double clamp(double value, double min, double max) {

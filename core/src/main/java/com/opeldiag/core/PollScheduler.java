@@ -5,8 +5,9 @@ import java.util.List;
 
 /**
  * Порядок опроса для медленной K-линии.
- * Обороты и скорость читаются каждый такт, остальные датчики — по кругу,
- * чтобы не тратить 4 секунды на полный набор перед каждым обновлением.
+ * Обороты, скорость и положение дросселя читаются каждый такт, остальные
+ * датчики — по кругу, чтобы не тратить секунды на полный набор перед каждым
+ * обновлением и чтобы отсечка топлива на накате ловилась сразу.
  */
 public final class PollScheduler {
 
@@ -18,6 +19,7 @@ public final class PollScheduler {
         List<Sensor> list = new ArrayList<>();
         list.add(Sensor.RPM);
         list.add(Sensor.SPEED);
+        list.add(Sensor.THROTTLE);
         int phase = Math.floorMod(tick, 6);
         switch (phase) {
             case 0:
@@ -30,11 +32,7 @@ public final class PollScheduler {
                 list.add(Sensor.COOLANT);
                 list.add(Sensor.INTAKE);
                 break;
-            case 2:
-                list.add(Sensor.THROTTLE);
-                break;
             case 5:
-                list.add(Sensor.THROTTLE);
                 list.add(Sensor.VOLTAGE);
                 break;
             default:
