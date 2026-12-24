@@ -54,8 +54,11 @@ public class DiagApp extends Application {
                 if (startedActivities > 0) {
                     startedActivities--;
                 }
-                if (startedActivities == 0) {
+                if (startedActivities == 0
+                        && !TripTracker.get().isRecording()
+                        && !TripService.isRunning()) {
                     // Приложение ушло в фон: не держим Bluetooth-сокет.
+                    // Во время записи поездки соединение остаётся у TripService.
                     ObdLink.closeShared();
                 }
             }

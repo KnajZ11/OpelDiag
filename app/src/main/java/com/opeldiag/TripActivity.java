@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -38,7 +39,10 @@ public class TripActivity extends BaseActivity {
 
     private static final long RECONNECT_DELAY_MS = 6000;
     private static final int REQUEST_LOCATION = 4110;
+    private static final int REQUEST_NOTIFICATIONS = 4111;
     private static final float SLOPE_STEP_METERS = 15f;
+
+    private boolean resumed;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable reconnectTask = new Runnable() {
@@ -51,6 +55,58 @@ public class TripActivity extends BaseActivity {
                 startLink();
             }
             status.setText("подключение…");
+        }
+    };
+
+    /** Пока запись идёт, опросом владеет TripService, экран только читает снимок. */
+    private final Runnable uiTicker = new Runnable() {
+        @Override
+        public void run() {
+            if (!resumed) {
+                return;
+            }
+            boolean nowRecording = TripTracker.get().isRecording();
+            if (recording != nowRecording) {
+                recording = nowRecording;
+                updateTripToggle();
+                if (!recording) {
+                    ui.removeCallbacks(this);
+                    ui.removeCallbacks(restartLive);
+                    ui.postDelayed(restartLive, 400);
+                    refreshUi();
+                    return;
+                }
+            }
+            if (!recording) {
+                return;
+            }
+            Snapshot last = TripTracker.get().lastSnapshot();
+            if (last != null) {
+                panel.setLive(last);
+                Ui.showWarning(warningView, Alerts.activeWarnings(last));
+                status.setText("запись поездки"
+                        + " • " + LinkStatus.get().label()
+                        + " • " + android.text.format.DateFormat.format("HH:mm:ss", last.timeMs));
+            } else {
+                status.setText("запись поездки • подключение…");
+            }
+            refreshUi();
+            ui.postDelayed(this, 500);
+        }
+    };
+
+    /** После остановки фонового сервиса возвращает живой опрос на экране. */
+    private final Runnable restartLive = new Runnable() {
+        @Override
+        public void run() {
+            if (!resumed || recording) {
+                return;
+            }
+            if (TripService.isRunning()) {
+                ui.postDelayed(this, 200);
+                return;
+            }
+            startLink();
         }
     };
 
@@ -375,11 +431,21 @@ public class TripActivity extends BaseActivity {
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         ui.removeCallbacks(reconnectTask);
+        ui.removeCallbacks(restartLive);
         if (link != null) {
             link.stopPolling();
             link = null;
         }
-        startLink();
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQUEST_NOTIFICATIONS);
+        }
+        TripService.start(this);
+        ui.removeCallbacks(uiTicker);
+        ui.post(uiTicker);
+        status.setText("запись поездки • запуск опроса…");
         updateTripToggle();
         refreshUi();
         Toast.makeText(this, odo >= 0
@@ -392,6 +458,12 @@ public class TripActivity extends BaseActivity {
         recording = false;
         boolean saved = TripTracker.get().stop(getApplicationContext());
         AppLog.i("trip", "запись поездки остановлена, сохранено: " + saved);
+        TripService.stop(this);
+        ui.removeCallbacks(uiTicker);
+        ui.removeCallbacks(restartLive);
+        if (resumed) {
+            ui.postDelayed(restartLive, 300);
+        }
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         updateTripToggle();
         refreshUi();
@@ -555,12 +627,8 @@ public class TripActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         recording = TripTracker.get().isRecording();
-        if (recording) {
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        } else {
-            TripTracker.get().beginLive();
-        }
         Snapshot last = TripTracker.get().lastSnapshot();
         if (last != null) {
             panel.setLive(last);
@@ -575,7 +643,18 @@ public class TripActivity extends BaseActivity {
                     Manifest.permission.ACCESS_COARSE_LOCATION
             }, REQUEST_LOCATION);
         }
-        startLink();
+        if (recording) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            if (link != null) {
+                link.stopPolling();
+                link = null;
+            }
+            ui.removeCallbacks(uiTicker);
+            ui.post(uiTicker);
+        } else {
+            TripTracker.get().beginLive();
+            startLink();
+        }
         updateTripToggle();
         refreshUi();
     }
@@ -672,6 +751,9 @@ public class TripActivity extends BaseActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        resumed = false;
+        ui.removeCallbacks(uiTicker);
+        ui.removeCallbacks(restartLive);
         stopLocationUpdates();
         ui.removeCallbacks(reconnectTask);
         linkGeneration++;
@@ -679,6 +761,7 @@ public class TripActivity extends BaseActivity {
         if (isFinishing() && recording) {
             recording = false;
             TripTracker.get().stop(getApplicationContext());
+            TripService.stop(this);
         }
         scanningOdo = false;
         double odo = parseOdoField();

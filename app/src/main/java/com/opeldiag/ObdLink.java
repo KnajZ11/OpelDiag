@@ -673,8 +673,9 @@ public class ObdLink {
         Double speed = snapshot.get(Sensor.SPEED);
         Double throttle = snapshot.get(Sensor.THROTTLE);
         Double coolant = snapshot.get(Sensor.COOLANT);
+        Double load = snapshot.get(Sensor.LOAD);
         double lph = FuelEstimator.estimateLph(rpm, map, air,
-                speed == null ? 0 : speed, throttle, coolant, config);
+                speed == null ? 0 : speed, throttle, coolant, load, config);
         return Math.max(0.0, Math.min(50.0, lph));
     }
 

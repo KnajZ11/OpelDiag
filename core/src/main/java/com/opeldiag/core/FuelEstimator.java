@@ -29,6 +29,12 @@ public final class FuelEstimator {
     public static final double COAST_MIN_SPEED_KMH = 10.0;
     public static final double COAST_MAX_THROTTLE_PCT = 1.5;
     public static final double COAST_MIN_COOLANT_C = 30.0;
+    /**
+     * На круизе педаль (PID 0111) показывает 0 %, хотя топливо подаётся.
+     * Поэтому отсечка считается только при низкой нагрузке двигателя
+     * (PID 0104): на холостых она ~18 %, на реальном накате падает почти к нулю.
+     */
+    public static final double COAST_MAX_LOAD_PCT = 10.0;
 
     private FuelEstimator() {
     }
@@ -79,7 +85,19 @@ public final class FuelEstimator {
     public static double estimateLph(double rpm, double mapKpa, double intakeC,
                                      double speedKmh, Double throttlePct, Double coolantC,
                                      EngineConfig config) {
-        if (isOverrunCutoff(rpm, speedKmh, throttlePct, coolantC, config)) {
+        return estimateLph(rpm, mapKpa, intakeC, speedKmh, throttlePct, coolantC, null, config);
+    }
+
+    /**
+     * Литры в час с учётом отсечки подачи на накате (только дизель).
+     * Нагрузка двигателя обязательна: на круизе дроссель 0 %, но нагрузка
+     * есть, и отсечку включать нельзя. Неизвестная нагрузка тоже не даёт
+     * обнулить расход.
+     */
+    public static double estimateLph(double rpm, double mapKpa, double intakeC,
+                                     double speedKmh, Double throttlePct, Double coolantC,
+                                     Double loadPct, EngineConfig config) {
+        if (isOverrunCutoff(rpm, speedKmh, throttlePct, coolantC, loadPct, config)) {
             return 0.0;
         }
         return estimateLph(rpm, mapKpa, intakeC, speedKmh, config);
@@ -87,14 +105,18 @@ public final class FuelEstimator {
 
     /** Условия отсечки топлива на принудительном холостом ходу. */
     public static boolean isOverrunCutoff(double rpm, double speedKmh, Double throttlePct,
-                                          Double coolantC, EngineConfig config) {
-        if (config == null || !config.diesel || throttlePct == null) {
+                                          Double coolantC, Double loadPct, EngineConfig config) {
+        if (config == null || !config.diesel || throttlePct == null || loadPct == null) {
             return false;
         }
-        if (Double.isNaN(rpm) || Double.isNaN(speedKmh) || Double.isNaN(throttlePct)) {
+        if (Double.isNaN(rpm) || Double.isNaN(speedKmh) || Double.isNaN(throttlePct)
+                || Double.isNaN(loadPct)) {
             return false;
         }
         if (throttlePct > COAST_MAX_THROTTLE_PCT) {
+            return false;
+        }
+        if (loadPct > COAST_MAX_LOAD_PCT) {
             return false;
         }
         if (speedKmh < COAST_MIN_SPEED_KMH || rpm < DIESEL_CUTOFF_RPM) {
