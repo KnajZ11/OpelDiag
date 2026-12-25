@@ -164,6 +164,100 @@ public final class Obd {
         return String.format(java.util.Locale.US, "%c%d%X%02X", letter, digit, first & 0x0F, second);
     }
 
+    /** Код ошибки KWP2000 (сервис 18) с байтом статуса. */
+    public static final class DtcRecord {
+        public final String code;
+        public final int status;
+
+        public DtcRecord(String code, int status) {
+            this.code = code;
+            this.status = status;
+        }
+    }
+
+    /**
+     * Разбор ответа KWP2000 58 на запрос 18 (ReadDTCByStatus).
+     * Кадр: 58 <count> <DTC hi> <DTC lo> <status> ...; с ATH1 ELM отдаёт
+     * заголовок и контрольную сумму, поэтому берём данные из KWP-кадров.
+     */
+    public static List<DtcRecord> kwpDtcs(String response) {
+        List<DtcRecord> result = new ArrayList<>();
+        for (List<Integer> frame : kwpFrames(response)) {
+            if (frame.size() < 2 || frame.get(0) != 0x58) {
+                continue;
+            }
+            int count = frame.get(1) & 0xFF;
+            int available = (frame.size() - 2) / 3;
+            int limit = Math.min(count > 0 ? count : available, available);
+            for (int i = 0; i < limit; i++) {
+                int base = 2 + i * 3;
+                int first = frame.get(base) & 0xFF;
+                int second = frame.get(base + 1) & 0xFF;
+                int status = frame.get(base + 2) & 0xFF;
+                if (first == 0 && second == 0) {
+                    continue;
+                }
+                result.add(new DtcRecord(formatDtc(first, second), status));
+            }
+        }
+        return result;
+    }
+
+    /** Есть ли в ответе положительный ответ указанного сервиса KWP (например 58 или 54). */
+    public static boolean kwpHasService(String response, int service) {
+        for (List<Integer> frame : kwpFrames(response)) {
+            if (!frame.isEmpty() && frame.get(0) == (service & 0xFF)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Код отрицательного ответа KWP (7F <sid> <NRC>), иначе -1. */
+    public static int kwpNegativeCode(String response) {
+        for (List<Integer> frame : kwpFrames(response)) {
+            if (frame.size() >= 3 && frame.get(0) == 0x7F) {
+                return frame.get(2) & 0xFF;
+            }
+        }
+        return -1;
+    }
+
+    /** Полезные данные KWP-кадров из ответа ELM327 с ATH1 (без заголовка и контрольной суммы). */
+    public static List<List<Integer>> kwpFrames(String response) {
+        List<List<Integer>> frames = new ArrayList<>();
+        if (response == null || response.isEmpty()) {
+            return frames;
+        }
+        for (String line : response.split("\\r?\\n")) {
+            List<Integer> bytes = new ArrayList<>();
+            for (String token : line.trim().split("\\s+")) {
+                if (token.matches("[0-9A-Fa-f]{2}")) {
+                    bytes.add(Integer.parseInt(token, 16));
+                }
+            }
+            if (bytes.size() < 4) {
+                continue;
+            }
+            int fmt = bytes.get(0);
+            boolean addressed = (fmt & 0x80) != 0;
+            int length = fmt & 0x3F;
+            int index = addressed ? 3 : 1;
+            if (length == 0) {
+                if (index >= bytes.size()) {
+                    continue;
+                }
+                length = bytes.get(index) & 0xFF;
+                index++;
+            }
+            int end = Math.min(bytes.size() - 1, index + length);
+            if (end > index) {
+                frames.add(new ArrayList<>(bytes.subList(index, end)));
+            }
+        }
+        return frames;
+    }
+
     /** Какие PID поддерживает блок: битовая карта из ответа 41 00 и 41 20. */
     public static List<Integer> supported(List<Integer> bitmap, int base) {
         List<Integer> pids = new ArrayList<>();

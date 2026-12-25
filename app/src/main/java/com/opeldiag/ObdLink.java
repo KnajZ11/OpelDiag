@@ -471,22 +471,14 @@ public class ObdLink {
         int[] addresses = {0x11, 0x10, 0x12, 0x13, 0x15, 0x17};
         for (int addr : addresses) {
             StringBuilder line = new StringBuilder(String.format(Locale.US, "0x%02X: ", addr));
-            sendQuiet("ATSP5");
-            sendQuiet("ATE0");
-            sendQuiet("ATH1");
-            sendQuiet("ATL0");
-            sendQuiet(String.format(Locale.US, "ATSH 81 %02X F1", addr));
-            String init = sendQuiet("ATFI");
-            line.append("ATFI ").append(brief(init));
-            if (!init.toUpperCase(Locale.US).contains("OK")) {
+            if (!kwpInit(addr, line)) {
                 detail.append(line).append('\n');
                 AppLog.i("vin", "KWP " + line);
                 continue;
             }
-            sendQuiet(String.format(Locale.US, "ATSH 82 %02X F1", addr));
-            String session = sendQuiet("1092");
+            String session = sendKwpPayload(addr, "1092", 1);
             line.append("; 10 92 ").append(brief(session));
-            String raw = sendKwpWithRetry("1A90", 2);
+            String raw = sendKwpPayload(addr, "1A90", 2);
             line.append("; 1A 90 ").append(brief(raw));
             detail.append(line).append('\n');
             AppLog.i("vin", "KWP " + line);
@@ -498,11 +490,118 @@ public class ObdLink {
         return "";
     }
 
-    /** KWP-запрос с повтором: на 7F 21/78 и пропуске шлёт TesterPresent 3E 00. */
-    private String sendKwpWithRetry(String command, int attempts) throws IOException {
+    /** Результат чтения/стирания DTC по Opel KWP2000. */
+    public static final class FaultResult {
+        public final boolean ok;
+        public final int address;
+        public final String raw;
+        public final List<Obd.DtcRecord> dtcs;
+        public final String detail;
+
+        FaultResult(boolean ok, int address, String raw,
+                    List<Obd.DtcRecord> dtcs, String detail) {
+            this.ok = ok;
+            this.address = address;
+            this.raw = raw;
+            this.dtcs = dtcs;
+            this.detail = detail;
+        }
+    }
+
+    /**
+     * Чтение сохранённых DTC по Opel KWP2000: быстрый init, сессия 10 92,
+     * запрос 18 00 FF 00 (ReadDTCByStatus, все группы). Если блок не понял
+     * группу/статус — пробуем 18 02 FF 00. Перебираем адреса двигателя, пока
+     * блок не ответит положительным 58.
+     */
+    public FaultResult readFaultsKwp() throws IOException {
+        elm.setTimeout(KWP_TIMEOUT_MS);
+        int[] addresses = {0x11, 0x10, 0x12, 0x13, 0x15, 0x17};
+        StringBuilder detail = new StringBuilder();
+        for (int addr : addresses) {
+            StringBuilder line = new StringBuilder(String.format(Locale.US, "0x%02X: ", addr));
+            if (!kwpInit(addr, line)) {
+                detail.append(line).append('\n');
+                AppLog.i("kwp", "DTC " + line);
+                continue;
+            }
+            String session = sendKwpPayload(addr, "1092", 1);
+            line.append("; 10 92 ").append(brief(session));
+            String raw = sendKwpPayload(addr, "1800FF00", 2);
+            line.append("; 18 00 FF 00 ").append(brief(raw));
+            boolean positive = Obd.kwpHasService(raw, 0x58);
+            List<Obd.DtcRecord> dtcs = Obd.kwpDtcs(raw);
+            if (!positive) {
+                String alt = sendKwpPayload(addr, "1802FF00", 1);
+                line.append("; 18 02 FF 00 ").append(brief(alt));
+                if (Obd.kwpHasService(alt, 0x58)) {
+                    raw = alt;
+                    positive = true;
+                    dtcs = Obd.kwpDtcs(alt);
+                }
+            }
+            detail.append(line).append('\n');
+            AppLog.i("kwp", "DTC " + line);
+            if (positive) {
+                return new FaultResult(true, addr, raw, dtcs, detail.toString());
+            }
+        }
+        return new FaultResult(false, 0, "", new ArrayList<>(), detail.toString());
+    }
+
+    /**
+     * Стирание DTC по Opel KWP2000: ClearDiagnosticInformation 14 FF 00
+     * (все группы). Положительный ответ — 54; только после подтверждения
+     * владельцем в диалоге.
+     */
+    public FaultResult clearFaultsKwp() throws IOException {
+        elm.setTimeout(KWP_TIMEOUT_MS);
+        int[] addresses = {0x11, 0x10, 0x12, 0x13, 0x15, 0x17};
+        StringBuilder detail = new StringBuilder();
+        for (int addr : addresses) {
+            StringBuilder line = new StringBuilder(String.format(Locale.US, "0x%02X: ", addr));
+            if (!kwpInit(addr, line)) {
+                detail.append(line).append('\n');
+                AppLog.i("kwp", "clear " + line);
+                continue;
+            }
+            String session = sendKwpPayload(addr, "1092", 1);
+            line.append("; 10 92 ").append(brief(session));
+            String raw = sendKwpPayload(addr, "14FF00", 2);
+            line.append("; 14 FF 00 ").append(brief(raw));
+            detail.append(line).append('\n');
+            AppLog.i("kwp", "clear " + line);
+            if (Obd.kwpHasService(raw, 0x54)) {
+                return new FaultResult(true, addr, raw, new ArrayList<>(), detail.toString());
+            }
+        }
+        return new FaultResult(false, 0, "", new ArrayList<>(), detail.toString());
+    }
+
+    /** Быстрый KWP init и проверка ответа ATFI; строку хода пишет в line. */
+    private boolean kwpInit(int addr, StringBuilder line) throws IOException {
+        sendQuiet("ATSP5");
+        sendQuiet("ATE0");
+        sendQuiet("ATH1");
+        sendQuiet("ATL0");
+        sendQuiet(String.format(Locale.US, "ATSH 81 %02X F1", addr));
+        String init = sendQuiet("ATFI");
+        line.append("ATFI ").append(brief(init));
+        return init.toUpperCase(Locale.US).contains("OK");
+    }
+
+    /** KWP-запрос с правильной длиной в ATSH и повтором через TesterPresent 3E 00. */
+    private String sendKwpPayload(int addr, String hexPayload, int attempts) throws IOException {
+        if (hexPayload == null || hexPayload.length() < 2 || (hexPayload.length() & 1) != 0) {
+            return "";
+        }
+        int dataLen = hexPayload.length() / 2;
+        String header = String.format(Locale.US, "ATSH %02X %02X F1",
+                0x80 | (dataLen & 0x3F), addr);
+        sendQuiet(header);
         String raw = "";
         for (int attempt = 0; attempt < attempts; attempt++) {
-            raw = sendQuiet(command);
+            raw = sendQuiet(hexPayload);
             String upper = raw.toUpperCase(Locale.US);
             boolean pending = upper.contains("7F")
                     && (upper.contains(" 78") || upper.contains(" 21"));
@@ -510,10 +609,19 @@ public class ObdLink {
             if (attempt + 1 >= attempts || !(pending || noData)) {
                 return raw;
             }
+            sendQuiet(String.format(Locale.US, "ATSH 82 %02X F1", addr));
             sendQuiet("3E00");
             pause(150);
+            sendQuiet(header);
         }
         return raw;
+    }
+
+    /** Вернуть адаптер из KWP2000 в стандартный OBD после чтения/стирания. */
+    public boolean restoreStandardObd() throws IOException {
+        elm.setTimeout(OBD_TIMEOUT_MS);
+        resetAdapter();
+        return prepareObd(false);
     }
 
     private static String brief(String raw) {

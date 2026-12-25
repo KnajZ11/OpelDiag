@@ -21,7 +21,7 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Ошибки: чтение DTC (03/07/0A), стоп-кадр (02), готовность (01 01) и стирание кодов (04). Только чтение, кроме 04. */
+/** Ошибки: поиск DTC (стандартный OBD 03/07/0A и Opel KWP2000 18), стоп-кадр (02), готовность (01 01), стирание (04 / KWP 14). */
 public class ErrorsActivity extends BaseActivity {
 
     private ObdLink link;
@@ -40,7 +40,7 @@ public class ErrorsActivity extends BaseActivity {
         LinearLayout root = Ui.screen(this);
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
-        row1.addView(Ui.smallButton(this, "Коды 03/07/0A", v -> runTask(this::readAllCodes)),
+        row1.addView(Ui.smallButton(this, "Найти ошибки", v -> runTask(this::findFaults)),
                 Ui.smallParams(this));
         row1.addView(Ui.smallButton(this, "Стоп-кадр 02", v -> runTask(this::readFreezeFrame)),
                 Ui.smallParams(this));
@@ -51,15 +51,13 @@ public class ErrorsActivity extends BaseActivity {
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.addView(Ui.smallButton(this, "Очистить экран", v -> logView.setText("")),
                 Ui.smallParams(this));
-        row2.addView(Ui.smallButton(this, "Тест KWP2000", v -> runKwpTest()),
-                Ui.smallParams(this));
-        Button clear = Ui.smallButton(this, "Стереть коды 04", v -> confirmClearCodes());
+        Button clear = Ui.smallButton(this, "Стереть коды", v -> confirmClearCodes());
         clear.setTextColor(Ui.DANGER_TEXT);
         clear.setBackground(Ui.clickable(this, 10, Ui.DANGER_SOFT, Ui.STROKE, 0x55FFFFFF));
         row2.addView(clear, Ui.smallParams(this));
         root.addView(row2, Ui.matchWrap());
         status = Ui.status(this);
-        status.setText("Чтение кодов. Стирание (Mode 04) — только по подтверждению.");
+        status.setText("Поиск кодов: стандартный OBD 03/07/0A, затем Opel KWP2000 18. Стирание — только по подтверждению.");
         root.addView(status);
 
         logView = Ui.text(this, "", 11.5f, Ui.TEXT);
@@ -96,6 +94,9 @@ public class ErrorsActivity extends BaseActivity {
                 task.run(current);
             } catch (IOException e) {
                 append(current, "ошибка связи: " + e.getMessage());
+            } catch (RuntimeException e) {
+                append(current, "сбой: " + e.getMessage());
+                AppLog.e("errors", "сбой задачи ошибок", e);
             }
         });
     }
@@ -115,97 +116,82 @@ public class ErrorsActivity extends BaseActivity {
     }
 
     /**
-     * Диагностический тест Opel KWP2000: перебирает варианты инициализации
-     * K-линии и показывает сырые ответы, затем возвращает адаптер в
-     * стандартный OBD. Только чтение (1A 90 и чтение кодов 18).
+     * Поиск ошибок: сначала стандартные OBD 03/07/0A; если блок их не отдаёт
+     * (на EDC15M NO DATA), читаем DTC по Opel KWP2000 (18 00 FF 00) с сессией
+     * 10 92 и перебором адресов.
      */
-    private void runKwpTest() {
-        ObdLink current = link;
-        if (current == null) {
-            return;
-        }
-        if (Settings.demo(this)) {
-            append(current, "Демо-режим: тест KWP2000 идёт только с реальным адаптером.");
-            return;
-        }
-        current.execute(() -> {
-            try {
-                append(current, "=== тест Opel KWP2000 ===");
-                current.setTimeout(8000);
-                current.resetAdapter();
-                String[][] variants = {
-                        {"ISO 9141-2 · адрес 33 · 68 6A F1", "ATKW0", "ATSP3", "ATIIA 33",
-                                "ATIB 10", "ATSH 68 6A F1", "1A 90"},
-                        {"ISO 9141-2 · адрес 33 · 68 10 F1", "ATKW0", "ATSP3", "ATIIA 33",
-                                "ATIB 10", "ATSH 68 10 F1", "1A 90"},
-                        {"ISO 9141-2 · адрес 33 · 81 10 F1", "ATKW0", "ATSP3", "ATIIA 33",
-                                "ATIB 10", "ATSH 81 10 F1", "1A 90"},
-                        {"ISO 9141-2 · адрес 33 · 83 10 F1", "ATKW0", "ATSP3", "ATIIA 33",
-                                "ATIB 10", "ATSH 83 10 F1", "1A 90"},
-                        {"ISO 14230 5 бод · адрес 33 · 81 10 F1", "ATKW0", "ATSP4", "ATIIA 33",
-                                "ATIB 10", "ATSH 81 10 F1", "1A 90"}
-                };
-                boolean answered = false;
-                for (String[] variant : variants) {
-                    append(current, "--- " + variant[0] + " ---");
-                    current.send("ATPC");
-                    String answer = "";
-                    for (int i = 1; i < variant.length; i++) {
-                        answer = current.send(variant[i]);
-                        append(current, "  " + variant[i] + " → " + printable(answer));
-                        if (answer.contains("5A 90") || answer.contains("5A ")) {
-                            break;
-                        }
-                    }
-                    if (answer.contains("5A 90") || answer.contains("5A ")) {
-                        answered = true;
-                        append(current, "*** вариант ответил: " + variant[0] + " ***");
-                        String vin = Obd.vinFromKwp(answer);
-                        if (Obd.isValidVin(vin)) {
-                            append(current, "VIN (KWP): " + vin);
-                        }
-                        String dtc = current.send("18 00 00 FF 00");
-                        append(current, "18 00 00 FF 00 → " + printable(dtc));
-                        break;
-                    }
-                }
-                if (!answered) {
-                    append(current, "=== KWP2000 не ответил ни на один вариант ===");
-                }
-            } catch (IOException e) {
-                append(current, "ошибка теста KWP: " + e.getMessage());
-                AppLog.e("kwp", "ошибка теста KWP2000", e);
-            } catch (RuntimeException e) {
-                append(current, "сбой теста KWP: " + e.getMessage());
-                AppLog.e("kwp", "сбой теста KWP2000", e);
-            } finally {
-                try {
-                    append(current, "=== восстанавливаю стандартный OBD ===");
-                    current.setTimeout(15000);
-                    current.resetAdapter();
-                    boolean restored = current.prepareObd(false);
-                    append(current, restored
-                            ? "=== адаптер снова в стандартном OBD ==="
-                            : "=== адаптер не восстановлен после KWP ===");
-                } catch (IOException e) {
-                    append(current, "ошибка восстановления после KWP: " + e.getMessage());
-                } catch (RuntimeException e) {
-                    append(current, "сбой восстановления после KWP: " + e.getMessage());
-                }
-            }
-        });
-    }
-
-    private void readAllCodes(ObdLink current) throws IOException {
-        append(current, "=== чтение кодов ===");
+    private void findFaults(ObdLink current) throws IOException {
+        append(current, "=== поиск ошибок ===");
+        append(current, "--- стандартный OBD (03/07/0A) ---");
         boolean storedNoData = readDtcMode(current, 0x03, 0x43, "сохранённые (Mode 03)");
         boolean pendingNoData = readDtcMode(current, 0x07, 0x47, "ожидающие (Mode 07)");
         boolean permanentNoData = readDtcMode(current, 0x0A, 0x4A, "постоянные (Mode 0A)");
-        if (storedNoData && pendingNoData && permanentNoData) {
-            append(current, "Стандартные запросы кодов 03/07/0A этот блок не поддерживает (NO DATA). "
-                    + "На Bosch EDC15M коды доступны только через Opel KWP2000 — он пока не запущен.");
+        if (!(storedNoData && pendingNoData && permanentNoData)) {
+            append(current, "Стандартный OBD ответил — KWP2000 не требуется.");
+            append(current, "Сброс не выполнялся.");
+            return;
+        }
+        append(current, "Стандартный OBD коды не отдаёт (NO DATA) — пробую Opel KWP2000...");
+        try {
+            ObdLink.FaultResult result = current.readFaultsKwp();
+            appendKwpDetail(current, result.detail);
+            if (result.ok) {
+                append(current, "--- KWP2000 · блок 0x"
+                        + String.format(Locale.US, "%02X", result.address) + " ---");
+                if (result.dtcs.isEmpty()) {
+                    append(current, "  кодов нет (положительный ответ 58)");
+                } else {
+                    for (Obd.DtcRecord record : result.dtcs) {
+                        append(current, "  " + DtcDatabase.withDescription(record.code)
+                                + dtcStatus(record.status));
+                    }
+                }
+            } else {
+                append(current, "KWP2000 не отдал DTC ни по одному адресу (см. строки попыток).");
+            }
+        } finally {
+            restoreAfterKwp(current);
         }
         append(current, "Сброс не выполнялся.");
+    }
+
+    private void appendKwpDetail(ObdLink current, String detail) {
+        if (detail == null) {
+            return;
+        }
+        for (String line : detail.split("\\r?\\n")) {
+            String trimmed = line.trim();
+            if (!trimmed.isEmpty()) {
+                append(current, "  " + trimmed);
+            }
+        }
+    }
+
+    private static String dtcStatus(int status) {
+        StringBuilder text = new StringBuilder("  [статус 0x")
+                .append(String.format(Locale.US, "%02X", status & 0xFF)).append("]");
+        if ((status & 0x80) != 0) {
+            text.append(" активна");
+        } else if ((status & 0x30) != 0) {
+            text.append(" сохранена");
+        }
+        return text.toString();
+    }
+
+    private void restoreAfterKwp(ObdLink current) {
+        append(current, "--- возвращаю стандартный OBD ---");
+        try {
+            boolean restored = current.restoreStandardObd();
+            append(current, restored
+                    ? "Адаптер снова в стандартном OBD."
+                    : "Адаптер не восстановлен после KWP.");
+        } catch (IOException e) {
+            append(current, "ошибка восстановления после KWP: " + e.getMessage());
+            AppLog.e("kwp", "ошибка восстановления после KWP", e);
+        } catch (RuntimeException e) {
+            append(current, "сбой восстановления после KWP: " + e.getMessage());
+            AppLog.e("kwp", "сбой восстановления после KWP", e);
+        }
     }
 
     private boolean readDtcMode(ObdLink current, int mode, int response, String title)
@@ -300,8 +286,9 @@ public class ErrorsActivity extends BaseActivity {
         }
         new AlertDialog.Builder(this)
                 .setTitle("Стереть коды ошибок?")
-                .setMessage("Команда Mode 04 удалит сохранённые коды и стоп-кадр "
-                        + "и сбросит готовность мониторов. Лучше при включённом "
+                .setMessage("Будет отправлена команда Mode 04, а если стандартный OBD "
+                        + "не отвечает — Opel KWP2000 14 FF 00: удалятся сохранённые коды, "
+                        + "стоп-кадр и сбросится готовность мониторов. Лучше при включённом "
                         + "зажигании и заглушённом двигателе. Если неисправность "
                         + "не устранена, чек вернётся. Продолжить?")
                 .setPositiveButton("Стереть", (dialog, which) -> runTask(this::clearCodes))
@@ -309,21 +296,34 @@ public class ErrorsActivity extends BaseActivity {
                 .show();
     }
 
-    /** Mode 04: стирание сохранённых DTC, стоп-кадра и готовности мониторов. */
+    /** Стирание DTC: стандартный Mode 04, при отказе — Opel KWP2000 14 FF 00. */
     private void clearCodes(ObdLink current) throws IOException {
-        append(current, "=== Стереть коды (Mode 04) ===");
+        append(current, "=== стереть коды ===");
         String answer = current.sendQuiet("04");
         if (Obd.isNoData(answer) || answer == null || answer.trim().isEmpty()) {
             current.pause(200);
             answer = current.sendQuiet("04");
         }
-        append(current, "  04 → " + printable(answer));
+        append(current, "Стандартный OBD 04 → " + printable(answer));
         if (isPositive(answer, 0x44)) {
-            append(current, "  Коды стёрты. Стоп-кадр и готовность мониторов сброшены.");
-        } else if (isNegative(answer)) {
-            append(current, "  Блок отказал в стирании: " + negativeReason(answer));
-        } else {
-            append(current, "  Нет положительного ответа 44 — коды не стёрты.");
+            append(current, "Коды стёрты (Mode 04). Стоп-кадр и готовность мониторов сброшены.");
+            return;
+        }
+        if (isNegative(answer)) {
+            append(current, "Стандартный OBD отказал: " + negativeReason(answer));
+        }
+        append(current, "Пробую Opel KWP2000 (ClearDiagnosticInformation 14 FF 00)...");
+        try {
+            ObdLink.FaultResult result = current.clearFaultsKwp();
+            appendKwpDetail(current, result.detail);
+            if (result.ok) {
+                append(current, "Коды стёрты (KWP2000 14 FF 00, блок 0x"
+                        + String.format(Locale.US, "%02X", result.address) + ").");
+            } else {
+                append(current, "KWP2000 не подтвердил стирание (нужен положительный ответ 54).");
+            }
+        } finally {
+            restoreAfterKwp(current);
         }
     }
 
