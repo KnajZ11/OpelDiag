@@ -457,6 +457,10 @@ public class ObdLink {
      * Последовательность проверена на Opel Corsa C с ELM327: ATSP5 + ATH1,
      * ATSH 81 &lt;адрес&gt; F1, ATFI, затем заголовок с длиной данных
      * ATSH 82 &lt;адрес&gt; F1 и запрос 1A 90 (ReadDataByLocalIdentifier).
+     * Перед ним пробуем StartDiagnosticSession 10 92 (подтверждён на Astra G,
+     * MIT-репозиторий astra-kline-diagnostics): часть KWP2000-блоков без
+     * активной сессии игнорирует 1A 90. Если ответ 7F 21 (busyRepeat) или
+     * 7F 78 (responsePending), шлём TesterPresent 3E 00 и повторяем запрос.
      * Адреса двигателя 0x10-0x17: у дизелей Opel чаще 0x11, у бензиновых 0x10.
      *
      * @param detail сюда пишется краткий ход попыток для журнала и экрана
@@ -480,7 +484,9 @@ public class ObdLink {
                 continue;
             }
             sendQuiet(String.format(Locale.US, "ATSH 82 %02X F1", addr));
-            String raw = sendQuiet("1A90");
+            String session = sendQuiet("1092");
+            line.append("; 10 92 ").append(brief(session));
+            String raw = sendKwpWithRetry("1A90", 2);
             line.append("; 1A 90 ").append(brief(raw));
             detail.append(line).append('\n');
             AppLog.i("vin", "KWP " + line);
@@ -490,6 +496,24 @@ public class ObdLink {
             }
         }
         return "";
+    }
+
+    /** KWP-запрос с повтором: на 7F 21/78 и пропуске шлёт TesterPresent 3E 00. */
+    private String sendKwpWithRetry(String command, int attempts) throws IOException {
+        String raw = "";
+        for (int attempt = 0; attempt < attempts; attempt++) {
+            raw = sendQuiet(command);
+            String upper = raw.toUpperCase(Locale.US);
+            boolean pending = upper.contains("7F")
+                    && (upper.contains(" 78") || upper.contains(" 21"));
+            boolean noData = upper.contains("NO DATA");
+            if (attempt + 1 >= attempts || !(pending || noData)) {
+                return raw;
+            }
+            sendQuiet("3E00");
+            pause(150);
+        }
+        return raw;
     }
 
     private static String brief(String raw) {

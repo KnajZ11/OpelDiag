@@ -72,7 +72,7 @@ public class MainActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setTitle("OpelDiag 0.44 · Omega B 2.2 DTI");
+        setTitle("OpelDiag 0.45 · Omega B 2.2 DTI");
         loadSections();
         setContentView(buildLayout());
         refreshDynamicSlots();
